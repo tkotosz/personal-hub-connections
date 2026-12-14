@@ -16,7 +16,6 @@ Feature: A service gets its credential
   Background:
     Given the service "activities" offers the oauth2 provider "strava"
     And the service "activities" needs "strava" with the scopes "activity:read_all"
-    And the owner entered the client of "strava"
     And the owner made the connection "Strava read" at "strava" with the scopes "activity:read_all"
 
   Scenario: The service gets the access token

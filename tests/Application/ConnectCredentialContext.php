@@ -7,7 +7,6 @@ namespace App\Tests\Application;
 use App\Application\ConnectCredential\ConnectCredential;
 use App\Application\ConnectCredential\Data\ConnectStarted;
 use App\Application\ConnectCredential\Data\CredentialToConnect;
-use App\Domain\ClientMissing;
 use App\Infrastructure\InMemory\InMemoryCredentials;
 use Behat\Behat\Context\Context;
 use Behat\Step\Then;
@@ -62,12 +61,6 @@ final class ConnectCredentialContext implements Context
             $this->query()['code_challenge'] ?? null,
             rtrim(strtr(base64_encode(hash('sha256', 'token-2', true)), '+/', '-_'), '='),
         );
-    }
-
-    #[Then('it is refused for the missing client')]
-    public function itIsRefusedForTheMissingClient(): void
-    {
-        Assert::isInstanceOf($this->lastResult->value, ClientMissing::class);
     }
 
     #[Then('there is no login page')]

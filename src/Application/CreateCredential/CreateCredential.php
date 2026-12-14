@@ -7,6 +7,7 @@ namespace App\Application\CreateCredential;
 use App\Application\CreateCredential\Component\SaveCredential;
 use App\Application\CreateCredential\Data\NewCredential;
 use App\Domain\Credential;
+use App\Domain\InvalidClient;
 use App\Domain\InvalidDefinition;
 use App\Domain\InvalidName;
 use App\Domain\InvalidScopes;
@@ -19,7 +20,7 @@ final readonly class CreateCredential
 {
     /**
      * @return Pipeline<NewCredential, Credential,
-     *     InvalidName|InvalidScopes|UnknownProvider|InvalidDefinition|BrokenPipe>
+     *     InvalidName|InvalidScopes|InvalidClient|UnknownProvider|InvalidDefinition|BrokenPipe>
      */
     public function __invoke(): Pipeline
     {

@@ -4,7 +4,7 @@ Feature: Read where the connections stand
   I want every provider, need and connection with its state
 
   Rules:
-    - A provider is invalid, unconfirmed, changed, missing its client, or ready, the first that applies.
+    - A provider is invalid, unconfirmed (no connection made yet), changed, or ready, the first that applies.
     - Each need shows the connection granted for it.
 
   Scenario: The states of providers
@@ -12,11 +12,10 @@ Feature: Read where the connections stand
     And the service "activities" offers the oauth2 provider "ride-with-gps"
     And the service "activities" offers the fields provider "garmin" with the secret field "key"
     And the service "files" offers a broken provider "google-drive"
-    And the owner entered the client of "strava"
-    And the owner confirmed the definition of "ride-with-gps"
+    And the owner made the connection "Strava" at "strava" with the scopes "read"
     When the owner reads the status
     Then the provider "strava" is "ready"
-    And the provider "ride-with-gps" is "client_missing"
+    And the provider "ride-with-gps" is "unconfirmed"
     And the provider "garmin" is "unconfirmed"
     And the provider "google-drive" is "invalid"
 

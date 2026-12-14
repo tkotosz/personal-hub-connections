@@ -25,29 +25,29 @@ interface Credentials
     public function providers(): array;
 
     /**
-     * Keeps the provider's client and, with it, the definition the owner saw (confirmed).
-     *
-     * @throws RuntimeException
-     */
-    public function setClient(
-        ProviderDefinition $definition,
-        string $clientId,
-        string $clientSecret,
-        DateTimeImmutable $at,
-    ): Provider;
-
-    /**
-     * Keeps `$definition` as the provider's confirmed one (the client, if any, stays).
+     * Keeps `$definition` as the provider's confirmed one.
      *
      * @throws RuntimeException
      */
     public function confirmDefinition(ProviderDefinition $definition): Provider;
 
-    /** @throws RuntimeException */
-    public function clientSecret(string $provider): ?string;
+    /**
+     * A new connection, with its client's secret (oauth2; null for fields).
+     *
+     * @throws RuntimeException
+     */
+    public function add(Credential $credential, ?string $clientSecret): Credential;
+
+    /**
+     * Replaces the connection's client (the app at its provider); its tokens stay until it is
+     * connected again.
+     *
+     * @throws RuntimeException
+     */
+    public function setClient(string $id, string $clientId, string $clientSecret): Credential;
 
     /** @throws RuntimeException */
-    public function add(Credential $credential): Credential;
+    public function clientSecret(string $id): ?string;
 
     /** @throws RuntimeException */
     public function credential(string $id): ?Credential;

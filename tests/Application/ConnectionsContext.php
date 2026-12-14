@@ -19,8 +19,6 @@ use App\Application\GrantCredential\Data\GrantToGive;
 use App\Application\GrantCredential\GrantCredential;
 use App\Application\SetCredentialFields\Data\FieldsToSet;
 use App\Application\SetCredentialFields\SetCredentialFields;
-use App\Application\SetProviderClient\Data\NewClient;
-use App\Application\SetProviderClient\SetProviderClient;
 use App\Domain\Credential;
 use App\Domain\CredentialStatus;
 use App\Domain\Provider;
@@ -166,15 +164,6 @@ final class ConnectionsContext implements Context
         $this->catalog->need($service, $provider);
     }
 
-    #[Given('the owner entered the client of :provider')]
-    public function theOwnerEnteredTheClientOf(string $provider): void
-    {
-        Assert::isInstanceOf(
-            $this->pipelines->run(SetProviderClient::class, new NewClient($provider, 'client-1', 'secret-1')),
-            Provider::class,
-        );
-    }
-
     #[Given('the owner confirmed the definition of :provider')]
     public function theOwnerConfirmedTheDefinitionOf(string $provider): void
     {
@@ -188,7 +177,13 @@ final class ConnectionsContext implements Context
     public function theOwnerMadeTheConnectionWithTheScopes(string $name, string $provider, string $scopes): void
     {
         Assert::isInstanceOf(
-            $this->pipelines->run(CreateCredential::class, new NewCredential($provider, $name, explode(',', $scopes))),
+            $this->pipelines->run(CreateCredential::class, new NewCredential(
+                $provider,
+                $name,
+                explode(',', $scopes),
+                'client-1',
+                'secret-1',
+            )),
             Credential::class,
         );
     }
@@ -197,7 +192,10 @@ final class ConnectionsContext implements Context
     public function theOwnerMadeTheConnection(string $name, string $provider): void
     {
         Assert::isInstanceOf(
-            $this->pipelines->run(CreateCredential::class, new NewCredential($provider, $name, [])),
+            $this->pipelines->run(
+                CreateCredential::class,
+                new NewCredential($provider, $name, [], 'client-1', 'secret-1'),
+            ),
             Credential::class,
         );
     }
@@ -322,6 +320,12 @@ final class ConnectionsContext implements Context
     public function isGrantedToNobody(string $name): void
     {
         Assert::same($this->named($name)->grants, []);
+    }
+
+    #[Then('the connection :name has the client :id')]
+    public function theConnectionHasTheClient(string $name, string $id): void
+    {
+        Assert::same($this->named($name)->clientId, $id);
     }
 
     #[Then('the definition of :provider is confirmed')]

@@ -57,8 +57,8 @@ final readonly class StartConnect
         if ($definition instanceof NotConfirmed) {
             return $definition;
         }
-        $clientId = $this->credentials->provider($credential->provider)?->clientId;
-        $secret = $this->credentials->clientSecret($credential->provider);
+        $clientId = $credential->clientId;
+        $secret = $this->credentials->clientSecret($credential->id);
         if ($clientId === null || $secret === null) {
             return new ClientMissing($credential->provider);
         }

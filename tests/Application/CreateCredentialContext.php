@@ -7,6 +7,7 @@ namespace App\Tests\Application;
 use App\Application\CreateCredential\CreateCredential;
 use App\Application\CreateCredential\Data\NewCredential;
 use App\Domain\Credential;
+use App\Domain\InvalidClient;
 use App\Domain\InvalidName;
 use Behat\Behat\Context\Context;
 use Behat\Step\Then;
@@ -26,7 +27,7 @@ final class CreateCredentialContext implements Context
     {
         $this->lastResult->value = $this->pipelines->run(
             CreateCredential::class,
-            new NewCredential($provider, $name, explode(',', $scopes)),
+            new NewCredential($provider, $name, explode(',', $scopes), 'client-1', 'secret-1'),
         );
     }
 
@@ -35,8 +36,32 @@ final class CreateCredentialContext implements Context
     {
         $this->lastResult->value = $this->pipelines->run(
             CreateCredential::class,
-            new NewCredential($provider, $name, []),
+            new NewCredential($provider, $name, [], 'client-1', 'secret-1'),
         );
+    }
+
+    #[When('the owner makes the connection :name at :provider with the client :id')]
+    public function theOwnerMakesTheConnectionWithTheClient(string $name, string $provider, string $id): void
+    {
+        $this->lastResult->value = $this->pipelines->run(
+            CreateCredential::class,
+            new NewCredential($provider, $name, ['read'], $id, 'secret-2'),
+        );
+    }
+
+    #[When('the owner makes the connection :name at :provider without a client')]
+    public function theOwnerMakesTheConnectionWithoutAClient(string $name, string $provider): void
+    {
+        $this->lastResult->value = $this->pipelines->run(
+            CreateCredential::class,
+            new NewCredential($provider, $name, ['read']),
+        );
+    }
+
+    #[Then('the connection is refused for its client')]
+    public function theConnectionIsRefusedForItsClient(): void
+    {
+        Assert::isInstanceOf($this->lastResult->value, InvalidClient::class);
     }
 
     #[Then('it asks for the scopes :scopes')]

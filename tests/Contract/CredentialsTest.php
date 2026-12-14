@@ -56,12 +56,10 @@ final class CredentialsTest extends TestCase
 
     /** @param Closure(SettableClock): Credentials $adapter */
     #[DataProvider('adapters')]
-    public function testAProviderKeepsItsClientAndDefinition(Closure $adapter): void
+    public function testAProviderKeepsItsConfirmedDefinition(Closure $adapter): void
     {
         $store = $adapter(new SettableClock());
-        $strava = self::strava();
-
-        $store->setClient($strava, 'client-1', 'secret-1', new DateTimeImmutable('2026-12-14T10:00:00Z'));
+        $store->confirmDefinition(self::strava());
         $other = ProviderDefinition::from(
             'strava',
             ['token_url' => 'https://elsewhere.example/token'] + ConnectionsContext::strava(),
@@ -70,11 +68,32 @@ final class CredentialsTest extends TestCase
         self::assertInstanceOf(ProviderDefinition::class, $other);
         $provider = $store->confirmDefinition($other);
 
-        self::assertSame('client-1', $provider->clientId);
         self::assertSame('https://elsewhere.example/token', $provider->definition?->tokenUrl);
-        self::assertSame('secret-1', $store->clientSecret('strava'));
-        self::assertNull($store->clientSecret('garmin'));
         self::assertSame(['strava'], array_map(static fn ($p) => $p->key, $store->providers()));
+    }
+
+    /** @param Closure(SettableClock): Credentials $adapter */
+    #[DataProvider('adapters')]
+    public function testEachConnectionHasItsOwnClient(Closure $adapter): void
+    {
+        $clock = new SettableClock();
+        $store = $adapter($clock);
+        $first = self::add($store, $clock, 'Strava one')->id;
+        $clock->move('+1 second');
+        $two = self::credential($clock, 'Strava two', 'strava', Kind::OAuth2, 'client-2');
+        $second = $store->add($two, 'secret-2')->id;
+
+        self::assertSame('client-1', $store->credential($first)?->clientId);
+        self::assertSame('secret-1', $store->clientSecret($first));
+        self::assertSame('client-2', $store->credential($second)?->clientId);
+        self::assertSame('secret-2', $store->clientSecret($second));
+
+        $replaced = $store->setClient($first, 'client-3', 'secret-3');
+        self::assertSame('client-3', $replaced->clientId);
+        self::assertSame('secret-3', $store->clientSecret($first));
+        self::assertSame('secret-2', $store->clientSecret($second));
+        $fields = $store->add(self::credential($clock, 'Garmin key', 'garmin', Kind::Fields), null)->id;
+        self::assertNull($store->clientSecret($fields));
     }
 
     /** @param Closure(SettableClock): Credentials $adapter */
@@ -181,7 +200,7 @@ final class CredentialsTest extends TestCase
     {
         $clock = new SettableClock();
         $store = $adapter($clock);
-        $id = $store->add(self::credential($clock, 'Garmin key', 'garmin', Kind::Fields))->id;
+        $id = $store->add(self::credential($clock, 'Garmin key', 'garmin', Kind::Fields), null)->id;
 
         $set = $store->setFields(
             $id,
@@ -232,7 +251,7 @@ final class CredentialsTest extends TestCase
     {
         $clock = new SettableClock('2026-12-14T10:00:00Z');
         $store = $adapter($clock);
-        $id = $store->add(self::credential($clock, 'Garmin key', 'garmin', Kind::Fields))->id;
+        $id = $store->add(self::credential($clock, 'Garmin key', 'garmin', Kind::Fields), null)->id;
         $store->setFields($id, ['key' => 'abc'], [], new DateTimeImmutable('2026-12-24T00:00:00Z'), $clock->now());
 
         $due = $store->dueReminders($clock->now());
@@ -279,10 +298,9 @@ final class CredentialsTest extends TestCase
     {
         $clock = new SettableClock();
         $store = self::postgres($clock);
-        $store->setClient(self::strava(), 'client-1', 'client-secret-value', $clock->now());
-        $id = self::add($store, $clock)->id;
+        $id = $store->add(self::credential($clock, 'Strava read', 'strava', Kind::OAuth2), 'client-secret-value')->id;
         $store->connect($id, self::tokens($clock, '+1 hour'), [], null, $clock->now());
-        $fields = $store->add(self::credential($clock, 'Garmin key', 'garmin', Kind::Fields))->id;
+        $fields = $store->add(self::credential($clock, 'Garmin key', 'garmin', Kind::Fields), null)->id;
         $store->setFields($fields, ['key' => 'field-secret-value'], [], null, $clock->now());
 
         $dump = '';
@@ -297,11 +315,16 @@ final class CredentialsTest extends TestCase
 
     private static function add(Credentials $store, SettableClock $clock, string $name = 'Strava read'): Credential
     {
-        return $store->add(self::credential($clock, $name, 'strava', Kind::OAuth2));
+        return $store->add(self::credential($clock, $name, 'strava', Kind::OAuth2), 'secret-1');
     }
 
-    private static function credential(SettableClock $clock, string $name, string $provider, Kind $kind): Credential
-    {
+    private static function credential(
+        SettableClock $clock,
+        string $name,
+        string $provider,
+        Kind $kind,
+        string $clientId = 'client-1',
+    ): Credential {
         return new Credential(
             '',
             $provider,
@@ -315,6 +338,7 @@ final class CredentialsTest extends TestCase
             [],
             [],
             $clock->now(),
+            clientId: $kind === Kind::OAuth2 ? $clientId : null,
         );
     }
 
