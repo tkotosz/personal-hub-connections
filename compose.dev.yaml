@@ -1,0 +1,31 @@
+# Standalone checks, without the platform (make test, make lint): its own Compose project, a
+# PostgreSQL of its own, and the dev image with the source mounted. Ports 58700-58799.
+name: personal-hub-connections-dev
+
+services:
+  database:
+    image: postgres:18.7-alpine
+    environment: { POSTGRES_USER: connections, POSTGRES_PASSWORD: connections, POSTGRES_DB: connections }
+    ports: ["127.0.0.1:58701:5432"]
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U connections
+      interval: 2s
+      retries: 30
+
+  # Tests and static analysis against the mounted source.
+  connections-dev:
+    build: { context: ., target: dev }
+    image: personal-hub/connections-dev
+    user: ${HOST_UID:-1000}:${HOST_GID:-1000}
+    environment:
+      APP_ENV: test
+      COMPOSER_HOME: /tmp/composer
+      OTEL_PHP_AUTOLOAD_ENABLED: "false"
+      # the contract tests' PostgreSQL (each case in a schema of its own)
+      TEST_DATABASE_URL: postgresql://connections:connections@database:5432/connections
+    volumes:
+      - .:/app
+    depends_on:
+      database: { condition: service_healthy }
+    profiles: [tools]
