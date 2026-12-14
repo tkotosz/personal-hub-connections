@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Presentation\Http;
 
+use App\Presentation\Http\Credentials\CredentialEndpoint;
 use App\Presentation\Http\GraphQL\AdminGraphQLEndpoint;
 use App\Presentation\Http\Operations\HealthEndpoint;
 use App\Presentation\Http\Operations\McpToolsEndpoint;
@@ -17,7 +18,8 @@ use Turnout\Pipeline\Pipeline;
 
 /**
  * The service over HTTP, on the platform's network only (the gateways reach it; no route from
- * outside): its GraphQL subgraph, its tool file, and the contract's operations endpoints; then a
+ * outside): its GraphQL subgraph, the credentials services ask for, its tool file, and the contract's operations
+ * endpoints; then a
  * request no route takes (404), and an exception (500).
  */
 final readonly class Api implements Application
@@ -28,6 +30,7 @@ final readonly class Api implements Application
         return Pipeline::for(ServerRequestInterface::class, 'connections')
             ->pipe(Pipeline::choose(
                 AdminGraphQLEndpoint::class,
+                CredentialEndpoint::class,
                 McpToolsEndpoint::class,
                 HealthEndpoint::class,
                 MetricsEndpoint::class,

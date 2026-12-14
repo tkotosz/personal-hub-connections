@@ -3,19 +3,131 @@ extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@
 "Point in time, UTC, ISO 8601 with milliseconds."
 scalar DateTime
 
-"A note: the example of a service made from the connections (replace it with the service's own data)."
-type ConnectionsNote {
-  id: ID!
-  text: String!
-  createdAt: DateTime!
-  "When the service's own event consumer handled the note's connections.note.created event; null until then."
-  acknowledgedAt: DateTime
+"""
+Where the platform's outside credentials stand (personal-hub contract/connections.md). No secret
+is ever in it: not a client secret, not a token, not a field value marked secret.
+"""
+type ConnectionsStatus {
+  "Every provider a service defines or needs, or connections has stored, by key."
+  providers: [ConnectionProvider!]!
+  "Every connection, oldest first. (A connection is a Credential here: a type name ending in Connection is a paged list.)"
+  credentials: [Credential!]!
+  "What went wrong collecting the services' connections.yaml files."
+  problems: [String!]!
 }
 
-type ConnectionsNoteConnection {
-  nodes: [ConnectionsNote!]!
-  pageInfo: PageInfo!
-  totalCount: Int!
+enum ProviderKind {
+  OAUTH2
+  FIELDS
+}
+
+enum ProviderGrant {
+  AUTHORIZATION_CODE
+  CLIENT_CREDENTIALS
+}
+
+"""
+Where a provider stands, the first that applies: INVALID (no definition connections can use),
+UNCONFIRMED (none confirmed yet: entering the client, or the first fields connection, confirms
+it), DEFINITION_CHANGED (the files offer another definition than the confirmed one, which stays
+in use until confirmed), CLIENT_MISSING (an oauth2 provider without its client), READY.
+"""
+enum ProviderState {
+  INVALID
+  UNCONFIRMED
+  DEFINITION_CHANGED
+  CLIENT_MISSING
+  READY
+}
+
+"An outside service as connections knows it."
+type ConnectionProvider {
+  "Its key, the outside-service id (strava, google-drive)."
+  key: String!
+  name: String
+  kind: ProviderKind
+  grant: ProviderGrant
+  state: ProviderState!
+  "Why the offered definition is no use, when it is not."
+  problem: String
+  "The definition in use (the confirmed one, else the one offered), as JSON text."
+  definition: String
+  "The definition the files offer now, when it differs from the confirmed one, as JSON text."
+  offeredDefinition: String
+  "The services whose connections.yaml defines it."
+  definedBy: [String!]!
+  "The client's id; its secret is never shown."
+  clientId: String
+  clientSetAt: DateTime
+  "The values a fields connection of it takes."
+  fields: [ProviderField!]!
+  "Whether a fields connection of it has an expiry date the owner enters."
+  expires: Boolean!
+  "What each service needs of it, and the connection granted for that."
+  needs: [CredentialNeed!]!
+}
+
+type ProviderField {
+  name: String!
+  label: String!
+  secret: Boolean!
+}
+
+type CredentialNeed {
+  service: String!
+  "The scopes the service cannot work without."
+  scopes: [String!]!
+  "The connection granted to the service; null when none is."
+  credentialId: ID
+}
+
+enum CredentialStatus {
+  NOT_CONNECTED
+  CONNECTED
+  FAILING
+}
+
+"A connection: a named credential of the owner's at a provider."
+type Credential {
+  id: ID!
+  provider: String!
+  name: String!
+  kind: ProviderKind!
+  status: CredentialStatus!
+  "The scopes asked for when connecting (oauth2)."
+  scopes: [String!]!
+  "The scopes the provider granted (oauth2); empty until connected."
+  grantedScopes: [String!]!
+  "The account the provider named, when it does."
+  account: String
+  "The values of a fields connection; a secret one's value is never shown."
+  fields: [CredentialField!]!
+  "A known expiry (the owner entered it): reminders 14 and 2 days before."
+  expiresAt: DateTime
+  connectedAt: DateTime
+  lastUsedAt: DateTime
+  "The provider's reason, when it refused the connection."
+  lastError: String
+  createdAt: DateTime!
+  "The services it is granted to."
+  grants: [CredentialGrant!]!
+}
+
+type CredentialField {
+  name: String!
+  "The value, for a field not marked secret; null for a secret one."
+  value: String
+  secret: Boolean!
+  "Whether it has a value."
+  set: Boolean!
+}
+
+type CredentialGrant {
+  service: String!
+  "Scopes the service needs that the connection lacks (a provider may grant less than asked)."
+  missingScopes: [String!]!
+  "Scopes the connection has that the service does not need."
+  extraScopes: [String!]!
 }
 
 type PageInfo @shareable {
@@ -29,22 +141,99 @@ type UserError @shareable {
   message: String!
 }
 
-type ConnectionsNotePayload {
-  note: ConnectionsNote
+type ConnectionProviderPayload {
+  provider: ConnectionProvider
   userErrors: [UserError!]!
 }
 
-input CreateConnectionsNoteInput {
-  "1 to 500 characters, not only spaces."
-  text: String!
+type CredentialPayload {
+  credential: Credential
+  userErrors: [UserError!]!
+}
+
+type ConnectCredentialPayload {
+  credential: Credential
+  "Where to send the browser next (the provider's login page); null when connected already (client credentials)."
+  authorizeUrl: String
+  userErrors: [UserError!]!
+}
+
+type DeleteCredentialPayload {
+  deletedId: ID
+  userErrors: [UserError!]!
+}
+
+input SetProviderClientInput {
+  provider: String!
+  clientId: String!
+  clientSecret: String!
+}
+
+input ConfirmProviderDefinitionInput {
+  provider: String!
+}
+
+input CreateCredentialInput {
+  provider: String!
+  "The owner's name for it, 1 to 80 characters."
+  name: String!
+  "The scopes to ask for (oauth2)."
+  scopes: [String!] = []
+}
+
+input CompleteCredentialConnectInput {
+  "What the provider sent the browser back with."
+  state: String!
+  code: String!
+  scope: String
+}
+
+input CredentialFieldInput {
+  name: String!
+  value: String!
+}
+
+input SetCredentialFieldsInput {
+  id: ID!
+  values: [CredentialFieldInput!]!
+  "Required when the provider has an expiry."
+  expiresAt: DateTime
+}
+
+input GrantCredentialInput {
+  id: ID!
+  service: String!
+}
+
+input RevokeCredentialGrantInput {
+  id: ID!
+  service: String!
 }
 
 type Query {
-  "Newest first."
-  connectionsNotes(first: Int = 20, after: String): ConnectionsNoteConnection!
+  "Where every provider, need and connection stands."
+  connectionsStatus: ConnectionsStatus!
 }
 
 type Mutation {
-  "Writes a note and announces it (connections.note.created)."
-  createConnectionsNote(input: CreateConnectionsNoteInput!): ConnectionsNotePayload!
+  "Enters an oauth2 provider's client; confirms the definition offered now."
+  setProviderClient(input: SetProviderClientInput!): ConnectionProviderPayload!
+  "Confirms the definition the files offer now: it is used from now on."
+  confirmProviderDefinition(input: ConfirmProviderDefinitionInput!): ConnectionProviderPayload!
+  "Makes a named connection at a provider, not connected yet."
+  createCredential(input: CreateCredentialInput!): CredentialPayload!
+  "Starts an oauth2 connect: the address to send the browser to (or, with client credentials, connects now)."
+  connectCredential(id: ID!): ConnectCredentialPayload!
+  "Finishes a connect with what the provider sent the browser back with (the admin app's callback page)."
+  completeCredentialConnect(input: CompleteCredentialConnectInput!): CredentialPayload!
+  "Enters a fields connection's values."
+  setCredentialFields(input: SetCredentialFieldsInput!): CredentialPayload!
+  "Grants a connection to a service (replacing its grant of another connection of the provider)."
+  grantCredential(input: GrantCredentialInput!): CredentialPayload!
+  "Ends a service's grant of a connection."
+  revokeCredentialGrant(input: RevokeCredentialGrantInput!): CredentialPayload!
+  "Forgets a connection's tokens or values; nothing is revoked at the provider. Its grants stay."
+  disconnectCredential(id: ID!): CredentialPayload!
+  "Deletes a connection with its secrets and grants; nothing is revoked at the provider."
+  deleteCredential(id: ID!): DeleteCredentialPayload!
 }

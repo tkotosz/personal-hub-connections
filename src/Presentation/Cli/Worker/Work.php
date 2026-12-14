@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace App\Presentation\Cli\Worker;
 
 use AMQPChannel;
-use App\Presentation\Events\HandleEvent;
-use App\Presentation\Events\Subscriptions;
+use App\Application\SendReminders\Data\ReminderRound;
+use App\Application\SendReminders\Data\RemindersSent;
+use App\Application\SendReminders\SendReminders;
 use Generator;
 use PDO;
 use Psr\Log\LoggerInterface;
 use Throwable;
-use Tkotosz\CloudEventsOutbox\Amqp\AmqpConsumer;
 use Tkotosz\CloudEventsOutbox\Amqp\AmqpPublisher;
 use Tkotosz\CloudEventsOutbox\Pdo\OutboxRelay;
 use Turnout\Console\Outcome;
@@ -19,20 +19,21 @@ use Turnout\Console\Tone;
 use Turnout\Pipeline\Ask;
 use Turnout\Pipeline\Effects;
 use Turnout\Pipeline\Stop;
+use Turnout\Pipelines;
 
 /**
- * The worker's rounds, until asked to stop: the outbox sent to the broker, then the events
- * waiting on the service's queue handled. A round that fails is logged and the next one tries
- * again (a broker restarting, a database busy). After each round it reports, so a stop (Ctrl+C,
- * SIGTERM from `docker stop`) ends it between rounds. Scheduled jobs (a daily purge of
- * soft-deleted data, `PersonalHub\Sdk\Purge\PurgeRunner`) go here too, when the service has them.
+ * The worker's rounds, until asked to stop: the outbox sent to the broker, and once an hour the
+ * expiry reminders (SendReminders). connections consumes no events: it has no queue. A round
+ * that fails is logged and the next one tries again (a broker restarting, a database busy).
+ * After each round it reports, so a stop (Ctrl+C, SIGTERM from `docker stop`) ends it between
+ * rounds.
  */
 final readonly class Work
 {
     public function __construct(
         private PDO $pdo,
         private AMQPChannel $channel,
-        private HandleEvent $handle,
+        private Pipelines $pipelines,
         private LoggerInterface $logger,
     ) {
     }
@@ -42,10 +43,14 @@ final readonly class Work
     public function __invoke(WorkerInput $input): Generator
     {
         $relay = new OutboxRelay($this->pdo, new AmqpPublisher($this->channel));
-        $consumer = new AmqpConsumer($this->channel, Subscriptions::QUEUE, Subscriptions::PATTERNS);
         $failed = new FailedRounds();
+        $remindedAt = 0;
         for ($round = 1;; ++$round) {
-            $result = $this->round($relay, $consumer);
+            $result = $this->round($relay);
+            if ($result !== null && time() - $remindedAt >= 3600) {
+                $result = $this->remind() ? $result : null;
+                $remindedAt = $result === null ? $remindedAt : time();
+            }
             if ($result === null && $failed->oneMore()) {
                 $this->logger->error('Worker rounds failed in a row: stopping, to start again with new connections', [
                     'rounds' => $failed->inARow(),
@@ -69,15 +74,33 @@ final readonly class Work
         }
     }
 
-    /** @return array{int, int}|null how many events it sent, and handled; null when the round failed */
-    private function round(OutboxRelay $relay, AmqpConsumer $consumer): ?array
+    /** Whether the reminders due were asked of the notifier (false: the store was down, logged). */
+    private function remind(): bool
+    {
+        $sent = $this->pipelines->run(SendReminders::class, new ReminderRound());
+        if (!$sent instanceof RemindersSent) {
+            $this->logger->error('Expiry reminders failed: {message}', [
+                'message' => $sent->exception->getMessage(),
+                'exception' => $sent->exception,
+            ]);
+
+            return false;
+        }
+        if ($sent->count > 0) {
+            $this->logger->info('Expiry reminders asked for', ['reminders' => $sent->count]);
+        }
+
+        return true;
+    }
+
+    /** @return array{int, int}|null how many events it sent, and 0 handled (no queue); null when the round failed */
+    private function round(OutboxRelay $relay): ?array
     {
         $sent = 0;
         $handled = 0;
         try {
-            // at most 100 of each a round, so a stop never waits long
+            // at most 100 a round, so a stop never waits long
             $sent = $relay->relay(100);
-            $handled = $consumer->receive($this->handle, 100);
         } catch (Throwable $exception) {
             $this->logger->error(
                 'A worker round failed: {message}',
@@ -86,8 +109,8 @@ final readonly class Work
 
             return null;
         }
-        if ($sent > 0 || $handled > 0) {
-            $this->logger->info('Worker round', ['sent' => $sent, 'handled' => $handled]);
+        if ($sent > 0) {
+            $this->logger->info('Worker round', ['sent' => $sent]);
         }
 
         return [$sent, $handled];

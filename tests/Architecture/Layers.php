@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Tests\Architecture;
 
-use App\Application\ListNotes\ReadModel\ListedNotes;
-use App\Application\ListNotes\ReadModel\NotePage;
+use BackedEnum;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
+use JsonException;
 use PDO;
 use PDOException;
 use PHPat\Selector\Selector;
@@ -16,8 +16,10 @@ use PHPat\Test\Builder\Rule;
 use PHPat\Test\PHPat;
 use Psr\Clock\ClockInterface;
 use RuntimeException;
+use SodiumException;
 use Throwable;
 use Turnout\Pipeline\DomainError;
+use UnitEnum;
 
 /**
  * The layers keep to themselves, checked by PHPStan (phpat; registered in phpstan.dist.neon).
@@ -39,7 +41,10 @@ final class Layers
                 Selector::inNamespace('Tkotosz\NoThrow'),
                 Selector::classname(RuntimeException::class),
                 Selector::classname(DateTimeImmutable::class),
-                // a value that can't be made (InvalidText) is a domain error, as the pipeline knows them
+                // its enums (Kind, Grant, …) are backed enums
+                Selector::classname(BackedEnum::class),
+                Selector::classname(UnitEnum::class),
+                // a value that can't be made (InvalidName) is a domain error, as the pipeline knows them
                 Selector::classname(DomainError::class),
             )
             ->because('the domain is what the other layers build on');
@@ -60,6 +65,9 @@ final class Layers
                 Selector::classname(DateTimeImmutable::class),
                 // the time, from the clock the container gives
                 Selector::classname(ClockInterface::class),
+                // its read models' enums (ProviderState)
+                Selector::classname(BackedEnum::class),
+                Selector::classname(UnitEnum::class),
             )
             ->because('a use case takes a command and gives a domain result; it knows no way in, no adapter');
     }
@@ -73,9 +81,6 @@ final class Layers
             ->classes(
                 Selector::inNamespace('App\Domain'),
                 Selector::inNamespace('App\Infrastructure'),
-                // the read models they implement, each listed
-                Selector::classname(ListedNotes::class),
-                Selector::classname(NotePage::class),
                 // the database, the events it records with a change, the request's correlation id
                 Selector::classname(PDO::class),
                 Selector::classname(PDOException::class),
@@ -87,6 +92,13 @@ final class Layers
                 Selector::classname(Throwable::class),
                 Selector::classname(DateTimeImmutable::class),
                 Selector::classname(DateTimeZone::class),
+                // the time (the store's events, a token's expiry, the in-memory clock)
+                Selector::classname(ClockInterface::class),
+                // the providers' token addresses over HTTP
+                Selector::inNamespace('Symfony\Contracts\HttpClient'),
+                // the secrets sealed with libsodium
+                Selector::classname(SodiumException::class),
+                Selector::classname(JsonException::class),
             )
             ->because('an adapter implements a domain interface or a read model; the container picks it');
     }

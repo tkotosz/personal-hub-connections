@@ -2,13 +2,21 @@
 
 declare(strict_types=1);
 
-use App\Application\ListNotes\ReadModel\ListedNotes;
-use App\Domain\Notes;
+use App\Domain\CallbackAddress;
+use App\Domain\Catalog;
+use App\Domain\Credentials;
+use App\Domain\OAuthClient;
+use App\Domain\RandomTokens;
+use App\Infrastructure\Catalog\FileCatalog;
+use App\Infrastructure\Crypto\Sealer;
+use App\Infrastructure\Crypto\SecureRandomTokens;
 use App\Infrastructure\Events\CorrelationIdExtension;
+use App\Infrastructure\OAuth\HttpOAuthClient;
 use App\Infrastructure\Postgres\Connection;
-use App\Infrastructure\Postgres\PostgresNotes;
+use App\Infrastructure\Postgres\PostgresCredentials;
 use App\Presentation\Cli\Cli;
 use App\Presentation\Http\Api;
+use App\Presentation\Http\Callers;
 use App\Presentation\Http\Middleware;
 use Monolog\Formatter\JsonFormatter;
 use Monolog\Handler\StreamHandler;
@@ -18,9 +26,9 @@ use PersonalHub\Sdk\Correlation\CorrelationId;
 use PersonalHub\Sdk\Logging\LogContext;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpClient\HttpClient;
 use Tkotosz\CloudEventsOutbox\Amqp\AmqpUrl;
 use Tkotosz\CloudEventsOutbox\EventRecorder;
-use Tkotosz\CloudEventsOutbox\Pdo\Deduplication;
 use Tkotosz\CloudEventsOutbox\Pdo\PdoOutbox;
 use Tkotosz\CloudEventsOutbox\SystemClock;
 use Tkotosz\CloudEventsOutbox\TraceContext;
@@ -31,12 +39,15 @@ use Turnout\Environment;
 use Turnout\Http\Middlewares;
 
 // What autowiring can't handle: every other class is created from its constructor. The settings
-// come from environment variables (personal-hub's bin/add-service writes DATABASE_URL and
-// MESSAGE_BROKER_URL into .env.docker; compose.yaml passes them on).
+// come from environment variables: personal-hub's bin/platform-services writes them into
+// var/platform-services/connections.env, which its compose.yaml passes on.
 
 // a setting the service cannot run without
 $required = static fn (Container $c, string $name): string => $c->get(Environment::class)->variable($name)
-    ?? throw new LogicException("$name is not set (personal-hub's bin/add-service writes it; make setup)");
+    ?? throw new LogicException("$name is not set (personal-hub's bin/platform-services writes it)");
+// http:// provider addresses allowed: only for local stand-ins (personal-hub's e2e check)
+$allowHttp = static fn (Container $c): bool
+    => $c->get(Environment::class)->variable('CONNECTIONS_ALLOW_HTTP') === 'true';
 
 return [
     // the service over HTTP, the middleware every request goes through first, its console commands
@@ -44,25 +55,50 @@ return [
     Middlewares::class => Middleware::class,
     Commands::class => Cli::class,
 
-    // its database and the message broker (the broker only for the worker and the migrations)
+    // its database and the message broker (the broker only for the worker: the outbox)
     PDO::class => static fn (Container $c): PDO => Connection::fromUrl($required($c, 'DATABASE_URL')),
     AMQPChannel::class => static fn (Container $c): AMQPChannel => AmqpUrl::channel(
         $required($c, 'MESSAGE_BROKER_URL'),
     ),
 
-    // the example's notes, kept and read in PostgreSQL
-    Notes::class => PostgresNotes::class,
-    ListedNotes::class => PostgresNotes::class,
+    // providers, connections and grants, kept in PostgreSQL with every secret sealed
+    Credentials::class => static fn (Container $c): Credentials => new PostgresCredentials(
+        $c->get(PDO::class),
+        $c->get(EventRecorder::class),
+        $c->get(Sealer::class),
+        $c->get(ClockInterface::class),
+        $allowHttp($c),
+    ),
+    Sealer::class => static fn (Container $c): Sealer => new Sealer($required($c, 'CONNECTIONS_ENCRYPTION_KEY')),
     ClockInterface::class => SystemClock::class,
+    RandomTokens::class => SecureRandomTokens::class,
+
+    // what the services' connections.yaml files say, as personal-hub collected them
+    Catalog::class => static fn (Container $c): Catalog => new FileCatalog(
+        $c->get(Environment::class)->variable('CONNECTIONS_CATALOG') ?? '/catalog/catalog.json',
+        $allowHttp($c),
+    ),
+
+    // the providers' token addresses: an HTTP client with no logger, so no request to a provider
+    // and no answer (they carry the secrets) is ever logged
+    OAuthClient::class => static fn (Container $c): OAuthClient => new HttpOAuthClient(
+        HttpClient::create(),
+        $c->get(ClockInterface::class),
+    ),
+    // where providers send the browser back: the admin app's callback page
+    CallbackAddress::class => static fn (Container $c): CallbackAddress => new CallbackAddress(
+        $required($c, 'CONNECTIONS_CALLBACK_URL'),
+    ),
+    // who calls: the owner (the gateways' token) or a service (its SERVICE_TOKEN)
+    Callers::class => static fn (Container $c): Callers => new Callers($required($c, 'SERVICE_TOKEN_SECRET')),
 
     // events: recorded in the outbox table in the change's transaction, with the trace and the
-    // request's correlation id; handled once per event (Deduplication)
+    // request's correlation id
     EventRecorder::class => static fn (Container $c): EventRecorder => new EventRecorder(
         new PdoOutbox($c->get(PDO::class)),
         'connections',
         [new TraceContext(), $c->get(CorrelationIdExtension::class)],
     ),
-    Deduplication::class => static fn (Container $c): Deduplication => new Deduplication($c->get(PDO::class)),
 
     // log lines: JSON on the error output, with service, level, correlationId and traceId
     // (personal-hub contract); LOG_LEVEL sets the lowest level written (info by default)

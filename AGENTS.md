@@ -1,20 +1,27 @@
-# A personal-hub service built with Turnout
+# connections: a personal-hub platform service built with Turnout
 
 See `README.md` for how it is laid out, run and checked. It meets personal-hub's service contract
-(`../personal-hub/docs/architecture.md`, section 7, and `contract/`); `make contract-verify` in
-personal-hub checks it. Everything runs in containers (`make up`, `make test`, `make lint`): the
-image has the PHP extensions the service needs (amqp, pdo_pgsql, opentelemetry).
+(`../personal-hub/docs/architecture.md`, section 7) and its own contract,
+`../personal-hub/contract/connections.md`; `make contract-verify` in personal-hub checks it.
+Everything runs in containers (`make test`, `make lint` on their own; `make dev` in the running
+platform): the image has the PHP extensions the service needs (amqp, pdo_pgsql, opentelemetry; sodium is built in).
 
-- Hub conventions as plain code: `src/Presentation/Http/GraphQL/` (the subgraph, resolvers
-  running use cases; expected problems as `userErrors`, a `BrokenPipe` as a GraphQL error),
-  `src/Presentation/Http/Operations/` (health, metrics, tool file), `src/Presentation/Events/`
-  (the queue's bindings and the handler: one use case per event type, deduplicated by event id),
-  `src/Presentation/Cli/` (`db:migrate`, `worker:run`), `config/services.php` (database, broker,
-  outbox, logger). A change that records an event records it through `EventRecorder` inside the
-  change's own transaction (`PostgresNotes::add()`).
-- The labels in `compose.yaml` describe the service to the platform (personal-hub
-  `contract/labels.md`): keep `personal-hub.events.publishes` / `.consumes` in step with what the
-  code records and with `Subscriptions`.
+- A platform service: personal-hub's core `compose.yaml` runs it from the pinned image
+  `tkotosz/personal-hub-connections:<VERSION>` (the Makefile's `VERSION`), with its settings from
+  personal-hub's `bin/platform-services` (`var/platform-services/connections.env`: the database,
+  the broker user, the token secret, the encryption key). Its labels are there, not here: keep
+  `personal-hub.events.publishes` in step with what the code records. It consumes no events.
+
+- Hub conventions as plain code: `src/Presentation/Http/GraphQL/` (the subgraph, for the owner
+  only; resolvers running use cases; expected problems as `userErrors`, a `BrokenPipe` as a
+  GraphQL error), `src/Presentation/Http/Credentials/` (what services ask for, by their token),
+  `src/Presentation/Http/Operations/` (health, metrics, tool file), `src/Presentation/Cli/`
+  (`db:migrate`, `worker:run`: the outbox and the hourly reminders), `config/services.php`. A
+  change that records an event records it through `EventRecorder` inside the change's own
+  transaction (`PostgresCredentials::run()`).
+- **Secrets:** never in an answer of the admin API or a tool, an event, a log or an error text;
+  sealed in the database (`Sealer`). The HTTP client for providers has no logger. Nothing is
+  revoked at a provider.
 
 - Layers: `src/Domain/` (the model, the interfaces of what it needs), `src/Application/<UseCase>/`
   (a use case: a command in, a domain result or domain errors out; `Data/`, `Component/`,
@@ -29,15 +36,15 @@ image has the PHP extensions the service needs (amqp, pdo_pgsql, opentelemetry).
   by hand in `src/Presentation/Cli/Cli.php`.
 - An endpoint, a use case, a command, and a flow several share, is a class making its pipeline:
   the flow returned by `__invoke()`, its `@return` naming the errors it can give, its steps named
-  by class (`->pipe(SaveNote::class)`). The kernel has the container make every class named; a
+  by class (`->pipe(KeepDevice::class)`). The kernel has the container make every class named; a
   class's dependencies go in its own constructor, never passed along.
 - A console command is marked `#[Command('group:name', …)]`: from its input class (constructor
   parameters marked `#[Argument]` / `#[Option]`) to an `Outcome`, every error answered
   (`SomethingBroke` last).
 - Steps are small classes with typed `__invoke()`. A domain error is a value returned, never an
   exception thrown.
-- A value with a rule is a value object (`NoteText`: a private constructor, `from()` giving the
-  value or a domain error, `asString()`, `equals()`); what holds one holds a valid one. Every
+- A value with a rule is a value object (`NewPushDevice`, `QuietHours`: a private constructor,
+  `from()` giving the value or a domain error); what holds one holds a valid one. Every
   dependency is required: no optional constructor argument with a default object.
 - PHP's functions that fail by returning `false` are called as their `Safe\` versions
   (`use function Safe\fopen;`); PHPStan reports one that isn't. An adapter catches Safe's
@@ -62,10 +69,10 @@ image has the PHP extensions the service needs (amqp, pdo_pgsql, opentelemetry).
   - end to end (`tests/EndToEnd/`): a few, through the booted kernel.
   A behavior is tested at one level only.
 - `composer.lock` is committed. CI (`.github/workflows/ci.yml`) installs from it and audits it
-  (`composer audit --locked`), weekly too. Composer runs on the host (it needs git for the VCS
-  repositories): `composer require … --ignore-platform-req=ext-amqp
+  (`composer audit --locked`), weekly too. `.github/workflows/image.yml` publishes the image on a
+  `vX.Y.Z` tag. Composer runs on the host (it needs git for the VCS repositories): `composer require … --ignore-platform-req=ext-amqp
   --ignore-platform-req=ext-opentelemetry --ignore-platform-req=ext-pdo_pgsql`.
-- Check every change with `make test` (Behat, PHPUnit) and `make lint` (PHPStan level max,
+- Check every change with `make test` (Behat, PHPUnit; a PostgreSQL of its own) and `make lint` (PHPStan level max,
   strict rules, the layers; PHPCS: PSR-12, and classes imported with `use`, root-namespace ones
   too: `use RuntimeException;`, never `\RuntimeException`; `vendor/bin/phpcbf` fixes what it
   reports, long lines are wrapped by hand).

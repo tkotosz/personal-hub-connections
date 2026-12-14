@@ -17,7 +17,7 @@ use Turnout\Pipeline\Pipeline;
 /**
  * GET /metrics (personal-hub contract): Prometheus text, metric names `connections_…`, read from the
  * database at each scrape: the events waiting in the outbox (an outbox that does not drain means
- * the worker or the broker is down; the platform's alert reads it) and the example's notes.
+ * the worker or the broker is down; the platform's alert reads it) and the connections by status.
  */
 final readonly class MetricsEndpoint
 {
@@ -41,17 +41,29 @@ final readonly class MetricsEndpoint
             '# HELP connections_outbox_pending Events recorded and not yet sent to the broker.',
             '# TYPE connections_outbox_pending gauge',
             'connections_outbox_pending ' . $this->count('outbox'),
-            '# HELP connections_notes_total Notes kept.',
-            '# TYPE connections_notes_total gauge',
-            'connections_notes_total ' . $this->count('notes'),
+            '# HELP connections_credentials Connections, by status (failing: its provider refused it, the owner '
+            . 'reconnects).',
+            '# TYPE connections_credentials gauge',
+            ...array_map(
+                fn (string $status): string => "connections_credentials{status=\"$status\"} "
+                    . $this->byStatus($status),
+                ['not_connected', 'connected', 'failing'],
+            ),
         ]) . "\n";
     }
 
-    /** @param 'outbox'|'notes' $table */
     private function count(string $table): int
     {
         $count = $this->pdo->query("SELECT COUNT(*) FROM $table");
 
         return $count === false ? 0 : (int) $count->fetchColumn();
+    }
+
+    private function byStatus(string $status): int
+    {
+        $count = $this->pdo->prepare('SELECT COUNT(*) FROM credentials WHERE status = ?');
+        $count->execute([$status]);
+
+        return (int) $count->fetchColumn();
     }
 }

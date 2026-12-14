@@ -4,47 +4,170 @@ declare(strict_types=1);
 
 namespace App\Tests\EndToEnd;
 
+use App\Infrastructure\InMemory\InMemoryCatalog;
+use App\Infrastructure\InMemory\InMemoryOAuthClient;
+use App\Tests\Application\ConnectionsContext;
 use App\Tests\TestContainer;
 use PHPUnit\Framework\TestCase;
+use Turnout\Kernel;
 use Turnout\Testing\Requests;
 use Turnout\Testing\Responses;
 
+use function Safe\json_encode;
+
 /**
- * End to end, a few on purpose: the service booted as `public/index.php` boots it, its middleware
- * included, on the test container's stores; the contract's endpoints answered, and a note written
- * and read back through GraphQL. The rules are the features', the answers the port tests'.
+ * End to end, through the booted kernel with the in-memory adapters: the owner connects Strava
+ * and grants it over GraphQL, the service gets its token over HTTP; and the contract's
+ * operations endpoints answer.
  */
 final class ApplicationTest extends TestCase
 {
-    public function testTheContractsEndpointsAnswer(): void
+    public function testTheOwnerConnectsAndTheServiceGetsItsToken(): void
     {
         $kernel = TestContainer::kernel();
+        $catalog = $kernel->container()->get(InMemoryCatalog::class);
+        $catalog->offer('activities', 'strava', ConnectionsContext::strava());
+        $catalog->need('activities', 'strava', ['activity:read_all']);
+        $kernel->container()->get(InMemoryOAuthClient::class)->codes[] = 'code-ok';
 
-        $health = $kernel->handle(Requests::get('/health'));
-        $metrics = $kernel->handle(Requests::get('/metrics'));
-        $tools = $kernel->handle(Requests::get('/mcp-tools/admin.graphql'));
+        self::graphql(
+            $kernel,
+            'mutation { setProviderClient(input: {provider: "strava", clientId: "c1", clientSecret: "s1"}) { '
+            . 'userErrors { code } } }',
+        );
+        $created = self::graphql(
+            $kernel,
+            'mutation { createCredential(input: {provider: "strava", name: "Strava read", '
+            . 'scopes: ["activity:read_all"]}) { credential { id } } }',
+        );
+        $id = self::text($created, 'createCredential', 'credential', 'id');
+        $address = self::text(
+            self::graphql($kernel, "mutation { connectCredential(id: \"$id\") { authorizeUrl } }"),
+            'connectCredential',
+            'authorizeUrl',
+        );
+        $state = ConnectionsContext::state($address);
+        $done = self::graphql(
+            $kernel,
+            "mutation { completeCredentialConnect(input: {state: \"$state\", code: \"code-ok\"}) "
+            . '{ credential { status account } userErrors { code } } }',
+        );
+        self::assertSame(
+            ['status' => 'CONNECTED', 'account' => 'Alex'],
+            self::at($done, 'completeCredentialConnect', 'credential'),
+        );
+        self::graphql(
+            $kernel,
+            "mutation { grantCredential(input: {id: \"$id\", service: \"activities\"}) { userErrors { code } } }",
+        );
 
-        self::assertSame(['status' => 'ok', 'checks' => ['database' => 'ok']], Responses::json($health));
-        self::assertStringContainsString("connections_outbox_pending 0\n", (string) $metrics->getBody());
-        self::assertSame('application/graphql; charset=utf-8', $tools->getHeaderLine('content-type'));
-        self::assertStringContainsString('@mcpTool(name: "connections_list_notes"', (string) $tools->getBody());
-        self::assertNotSame('', $health->getHeaderLine('x-correlation-id'), 'the middleware ran');
+        $answer = $kernel->handle(
+            Requests::withToken(Requests::get('/connections/strava/credential'), TestContainer::tokenFor('activities')),
+        );
+        self::assertSame(200, $answer->getStatusCode());
+        self::assertSame('access-1', self::at(Responses::json($answer), 'accessToken'));
+
+        $status = self::graphql(
+            $kernel,
+            '{ connectionsStatus { providers { key state needs { service credentialId } } credentials { name '
+            . 'status grants { service } } } }',
+        );
+        self::assertSame(
+            [['key' => 'strava', 'state' => 'READY', 'needs' => [['service' => 'activities', 'credentialId' => $id]]]],
+            self::at($status, 'connectionsStatus', 'providers'),
+        );
+        self::assertStringNotContainsString('access-1', json_encode($status));
+        self::assertStringNotContainsString('s1', json_encode($status));
     }
 
-    public function testANoteWrittenIsReadBack(): void
+    public function testAKeyWithItsExpiryIsEnteredAndHandedOut(): void
+    {
+        $kernel = TestContainer::kernel();
+        $catalog = $kernel->container()->get(InMemoryCatalog::class);
+        $catalog->offer('activities', 'garmin', [
+            'name' => 'Garmin Personal API key',
+            'kind' => 'fields',
+            'fields' => [['name' => 'key', 'label' => 'Key', 'secret' => true]],
+            'expires' => true,
+        ]);
+        $catalog->need('activities', 'garmin');
+
+        $created = self::graphql(
+            $kernel,
+            'mutation { createCredential(input: {provider: "garmin", name: "Garmin key"}) { credential { id } } }',
+        );
+        $id = self::text($created, 'createCredential', 'credential', 'id');
+        $set = self::graphql(
+            $kernel,
+            "mutation { setCredentialFields(input: {id: \"$id\", values: [{name: \"key\", value: \"k3y\"}], "
+            . 'expiresAt: "2027-12-10T00:00:00.000Z"}) '
+            . '{ credential { status expiresAt fields { name value secret set } } '
+            . 'userErrors { code message } } }',
+        );
+        self::assertSame([
+            'status' => 'CONNECTED',
+            'expiresAt' => '2027-12-10T00:00:00.000Z',
+            'fields' => [['name' => 'key', 'value' => null, 'secret' => true, 'set' => true]],
+        ], self::at($set, 'setCredentialFields', 'credential'));
+        self::graphql(
+            $kernel,
+            "mutation { grantCredential(input: {id: \"$id\", service: \"activities\"}) { userErrors { code } } }",
+        );
+
+        $answer = $kernel->handle(
+            Requests::withToken(Requests::get('/connections/garmin/credential'), TestContainer::tokenFor('activities')),
+        );
+        self::assertSame(
+            ['kind' => 'fields', 'fields' => ['key' => 'k3y'], 'expiresAt' => '2027-12-10T00:00:00.000Z'],
+            Responses::json($answer),
+        );
+    }
+
+    public function testTheOperationsEndpointsAnswer(): void
     {
         $kernel = TestContainer::kernel();
 
-        $kernel->handle(Requests::json('/graphql/admin', [
-            'query' => 'mutation { createConnectionsNote(input: {text: "Buy bread"}) { note { id } } }',
-        ]));
-        $list = $kernel->handle(
-            Requests::json('/graphql/admin', ['query' => '{ connectionsNotes { nodes { text } totalCount } }']),
+        self::assertSame(200, $kernel->handle(Requests::get('/health'))->getStatusCode());
+        $metrics = (string) $kernel->handle(Requests::get('/metrics'))->getBody();
+        self::assertStringContainsString('connections_outbox_pending 0', $metrics);
+        self::assertStringContainsString('connections_credentials{status="failing"} 0', $metrics);
+        self::assertStringContainsString(
+            'connections_status',
+            (string) $kernel->handle(Requests::get('/mcp-tools/admin.graphql'))->getBody(),
         );
+        self::assertSame(404, $kernel->handle(Requests::get('/nothing'))->getStatusCode());
+    }
 
-        self::assertSame(
-            ['data' => ['connectionsNotes' => ['nodes' => [['text' => 'Buy bread']], 'totalCount' => 1]]],
-            Responses::json($list),
+    /** The answer's data. */
+    private static function graphql(Kernel $kernel, string $query): mixed
+    {
+        $request = Requests::withToken(
+            Requests::json('/graphql/admin', ['query' => $query]),
+            TestContainer::tokenFor('owner'),
         );
+        $answer = Responses::json($kernel->handle($request));
+        self::assertIsArray($answer);
+        self::assertArrayNotHasKey('errors', $answer, json_encode($answer));
+
+        return $answer['data'] ?? null;
+    }
+
+    /** The value at the path of keys. */
+    private static function at(mixed $value, string ...$path): mixed
+    {
+        foreach ($path as $key) {
+            self::assertIsArray($value);
+            $value = $value[$key] ?? null;
+        }
+
+        return $value;
+    }
+
+    private static function text(mixed $value, string ...$path): string
+    {
+        $text = self::at($value, ...$path);
+        self::assertIsString($text);
+
+        return $text;
     }
 }

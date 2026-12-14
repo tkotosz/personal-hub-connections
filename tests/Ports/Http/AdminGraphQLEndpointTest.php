@@ -4,130 +4,84 @@ declare(strict_types=1);
 
 namespace App\Tests\Ports\Http;
 
-use App\Application\ListNotes\Data\NotesQuery;
-use App\Application\ListNotes\ListNotes;
-use App\Application\ListNotes\ReadModel\NotePage;
-use App\Application\WriteNote\Data\NewNote;
-use App\Application\WriteNote\WriteNote;
-use App\Domain\InvalidText;
-use App\Domain\Note;
-use App\Domain\NoteText;
+use App\Application\CreateCredential\CreateCredential;
+use App\Application\CreateCredential\Data\NewCredential;
+use App\Application\GrantCredential\GrantCredential;
+use App\Domain\InvalidName;
+use App\Domain\MissingScopes;
 use App\Presentation\Http\GraphQL\AdminGraphQLEndpoint;
 use App\Tests\TestContainer;
 use LogicException;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
-use RuntimeException;
-use Safe\DateTimeImmutable;
 use Tkotosz\Container\Container;
-use Turnout\Pipeline\BrokenPipe;
 use Turnout\Pipeline\NotAccepted;
 use Turnout\Pipelines;
 use Turnout\Testing\Requests;
 use Turnout\Testing\Responses;
 use Turnout\Testing\StandIn;
 
+use function Safe\json_encode;
+
 /**
- * A port test: the GraphQL endpoint on requests, stand-ins in place of its use cases. It checks
- * the endpoint's own work: the GraphQL request read, the arguments made into the use cases'
- * commands, and each result and error answered in GraphQL's shape (user errors, GraphQL errors).
+ * A port test: the GraphQL endpoint on requests, stand-ins in place of its use cases: only the
+ * owner gets in (the schema is open), the arguments are the command, errors are user errors.
  */
 final class AdminGraphQLEndpointTest extends TestCase
 {
-    public function testTheArgumentsAreTheCommandAndTheNoteIsAnswered(): void
+    public function testTheArgumentsAreTheCommand(): void
     {
-        $write = StandIn::giving(self::note('Buy bread'));
+        $create = StandIn::giving(new InvalidName(''));
 
-        $answer = self::send(self::query(
-            'mutation($t: String!) { createConnectionsNote(input: {text: $t}) '
-            . '{ note { id text createdAt acknowledgedAt } userErrors { code } } }',
-            ['t' => 'Buy bread'],
-        ), [WriteNote::class => $write]);
+        $answer = self::send(self::owner(self::query(
+            'mutation { createCredential(input: {provider: "strava", name: "Strava read", scopes: ["read"]}) '
+            . '{ credential { id } userErrors { path code message } } }',
+        )), [CreateCredential::class => $create]);
 
-        self::assertEquals(new NewNote('Buy bread'), $write->received());
-        self::assertSame(['data' => ['createConnectionsNote' => [
-            'note' => [
-                'id' => '01a27107-56df-7b9b-a174-24084c7e6578',
-                'text' => 'Buy bread',
-                'createdAt' => '2026-12-13T20:10:36.127Z',
-                'acknowledgedAt' => null,
+        self::assertEquals(new NewCredential('strava', 'Strava read', ['read']), $create->received());
+        self::assertSame(['data' => ['createCredential' => [
+            'credential' => null,
+            'userErrors' => [
+                ['path' => ['input', 'name'], 'code' => 'INVALID_NAME', 'message' => 'A name is 1 to 80 characters.'],
             ],
-            'userErrors' => [],
         ]]], Responses::json($answer));
     }
 
-    public function testARefusedTextIsAUserError(): void
+    public function testAMissingScopeIsAUserError(): void
     {
-        $answer = self::send(
-            self::query(
-                'mutation { createConnectionsNote(input: {text: ""}) { note { id } userErrors { path code message } } }',
-            ),
-            [WriteNote::class => StandIn::giving(new InvalidText(''))],
-        );
+        $answer = self::send(self::owner(self::query(
+            'mutation { grantCredential(input: {id: "01a2", service: "activities"}) { userErrors { code message } } }',
+        )), [GrantCredential::class => StandIn::giving(new MissingScopes('activities', ['activity:write']))]);
 
-        self::assertSame(['data' => ['createConnectionsNote' => [
-            'note' => null,
-            'userErrors' => [[
-                'path' => ['input', 'text'],
-                'code' => 'INVALID_TEXT',
-                'message' => 'A note is 1 to 500 characters, not only spaces.',
-            ]],
-        ]]], Responses::json($answer));
+        self::assertSame(['data' => ['grantCredential' => ['userErrors' => [[
+            'code' => 'MISSING_SCOPES',
+            'message' => 'activities needs scopes the connection lacks: activity:write.',
+        ]]]]], Responses::json($answer));
     }
 
-    public function testAPageIsAConnectionWithItsCursor(): void
+    public function testOnlyTheOwnerGetsIn(): void
     {
-        $list = StandIn::giving(new NotePage([self::note('Buy bread')], true, 7));
+        $query = self::query('{ connectionsStatus { problems } }');
 
-        $answer = self::send(
-            self::query(
-                '{ connectionsNotes(first: 1, after: "MDFhMjcxMDgtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAw") '
-                . '{ nodes { text } pageInfo { hasNextPage endCursor } totalCount } }',
-            ),
-            [ListNotes::class => $list],
+        self::assertSame(401, Responses::status(self::send($query, [])));
+        self::assertSame(
+            403,
+            Responses::status(self::send(Requests::withToken($query, TestContainer::tokenFor('activities')), [])),
         );
-
-        self::assertEquals(new NotesQuery(1, '01a27108-0000-7000-8000-000000000000'), $list->received());
-        self::assertSame(['data' => ['connectionsNotes' => [
-            'nodes' => [['text' => 'Buy bread']],
-            'pageInfo' => ['hasNextPage' => true, 'endCursor' => 'MDFhMjcxMDctNTZkZi03YjliLWExNzQtMjQwODRjN2U2NTc4'],
-            'totalCount' => 7,
-        ]]], Responses::json($answer));
+        self::assertSame(200, Responses::status(self::send(self::owner($query), [])));
     }
 
-    public function testAStoreThatIsDownIsAGraphQLError(): void
+    public function testAnyoneReadsTheSchema(): void
     {
-        $answer = self::send(
-            self::query('{ connectionsNotes { totalCount } }'),
-            [ListNotes::class => StandIn::giving(new BrokenPipe(new RuntimeException('down'), 'FindPage'))],
-        );
+        $answer = self::send(self::query('{ _service { sdl } }'), []);
 
         self::assertSame(200, Responses::status($answer));
-        $json = Responses::json($answer);
-        self::assertIsArray($json);
-        self::assertArrayHasKey('errors', $json);
+        self::assertStringContainsString('type ConnectionsStatus', json_encode(Responses::json($answer)));
     }
 
-    public function testABodyThatIsNoGraphQLRequestIs400(): void
+    private static function owner(ServerRequestInterface $request): ServerRequestInterface
     {
-        $answer = self::send(Requests::json('/graphql/admin', ['nothing' => 'here']), []);
-
-        self::assertSame(400, Responses::status($answer));
-        self::assertSame(
-            ['errors' => [['message' => 'Expected a JSON body with a "query" string.']]],
-            Responses::json($answer),
-        );
-    }
-
-    public function testTheSubgraphGivesItsSchemaToTheGateway(): void
-    {
-        $json = Responses::json(self::send(self::query('{ _service { sdl } }'), []));
-
-        self::assertIsArray($json);
-        self::assertIsArray($json['data'] ?? null);
-        self::assertIsArray($json['data']['_service'] ?? null);
-        self::assertIsString($json['data']['_service']['sdl'] ?? null);
-        self::assertStringContainsString('type ConnectionsNote', $json['data']['_service']['sdl']);
+        return Requests::withToken($request, TestContainer::tokenFor('owner'));
     }
 
     /** @param array<string, mixed> $variables */
@@ -136,24 +90,9 @@ final class AdminGraphQLEndpointTest extends TestCase
         return Requests::json('/graphql/admin', ['query' => $query, 'variables' => $variables]);
     }
 
-    private static function note(string $text): Note
-    {
-        $note = NoteText::from($text);
-        if (!$note instanceof NoteText) {
-            throw new LogicException("$text is no note");
-        }
-
-        return new Note(
-            '01a27107-56df-7b9b-a174-24084c7e6578',
-            $note,
-            new DateTimeImmutable('2026-12-13T20:10:36.127Z'),
-        );
-    }
-
     /** @param array<class-string, StandIn> $standIns */
     private static function send(ServerRequestInterface $request, array $standIns): mixed
     {
-        // the resolvers run the use cases through the container's Pipelines: the stand-ins go there
         $container = TestContainer::create([
             Pipelines::class => static fn (Container $c): Pipelines => new Pipelines($c)->with($standIns),
         ]);

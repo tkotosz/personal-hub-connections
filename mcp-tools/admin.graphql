@@ -1,19 +1,31 @@
-# The service's tools for Claude (personal-hub contract/mcp-tools.md): one named operation per
-# tool; inputs come from the variables, descriptions from the directive and the schema.
-
-query ConnectionsListNotes($first: Int = 20, $after: String)
-@mcpTool(name: "connections_list_notes", description: "Lists the example's notes, newest first. Page with `after` = the previous page's endCursor.") {
-  connectionsNotes(first: $first, after: $after) {
-    nodes { id text createdAt acknowledgedAt }
-    pageInfo { hasNextPage endCursor }
-    totalCount
-  }
-}
-
-mutation ConnectionsCreateNote($text: String!)
-@mcpTool(name: "connections_create_note", description: "Writes a note (1 to 500 characters). userErrors explains a refused text.") {
-  createConnectionsNote(input: { text: $text }) {
-    note { id text createdAt }
-    userErrors { path code message }
+query ConnectionsStatus
+@mcpTool(
+  name: "connections_status"
+  description: "Where the owner's outside connections stand (Strava, Ride with GPS, Google Drive, API keys): each provider (state: READY, CLIENT_MISSING, UNCONFIRMED, DEFINITION_CHANGED or INVALID, with the problem), what each hub service needs of it and which connection is granted for that, and each connection (status CONNECTED, NOT_CONNECTED or FAILING with the provider's reason, scopes, account, expiry, last use, the services it is granted to). It never shows a secret, and no tool sets one: connecting, entering keys and granting happen on the admin app's Connections screen, {ADMIN_URL}/connections — give the owner that link when something needs doing there."
+) {
+  connectionsStatus {
+    providers {
+      key
+      name
+      kind
+      state
+      problem
+      definedBy
+      needs { service scopes credentialId }
+    }
+    credentials {
+      id
+      provider
+      name
+      kind
+      status
+      grantedScopes
+      account
+      expiresAt
+      lastUsedAt
+      lastError
+      grants { service missingScopes }
+    }
+    problems
   }
 }

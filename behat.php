@@ -2,9 +2,20 @@
 
 declare(strict_types=1);
 
-use App\Tests\Application\AcknowledgeNoteContext;
-use App\Tests\Application\NotesContext;
-use App\Tests\Application\WriteNoteContext;
+use App\Tests\Application\CompleteConnectContext;
+use App\Tests\Application\ConfirmProviderDefinitionContext;
+use App\Tests\Application\ConnectCredentialContext;
+use App\Tests\Application\ConnectionsContext;
+use App\Tests\Application\CreateCredentialContext;
+use App\Tests\Application\DeleteCredentialContext;
+use App\Tests\Application\DisconnectCredentialContext;
+use App\Tests\Application\GetCredentialContext;
+use App\Tests\Application\GrantCredentialContext;
+use App\Tests\Application\ReadStatusContext;
+use App\Tests\Application\RevokeGrantContext;
+use App\Tests\Application\SendRemindersContext;
+use App\Tests\Application\SetCredentialFieldsContext;
+use App\Tests\Application\SetProviderClientContext;
 use App\Tests\TestContainer;
 use Behat\Config\Config;
 use Behat\Config\Profile;
@@ -21,9 +32,20 @@ return new Config()->withProfile(
             'services' => TestContainer::class . '::create',
             'autowire' => true,
         ])->withContexts(
-            NotesContext::class,
-            WriteNoteContext::class,
-            AcknowledgeNoteContext::class,
+            ConnectionsContext::class,
+            SetProviderClientContext::class,
+            ConfirmProviderDefinitionContext::class,
+            CreateCredentialContext::class,
+            ConnectCredentialContext::class,
+            CompleteConnectContext::class,
+            SetCredentialFieldsContext::class,
+            GrantCredentialContext::class,
+            RevokeGrantContext::class,
+            DisconnectCredentialContext::class,
+            DeleteCredentialContext::class,
+            GetCredentialContext::class,
+            SendRemindersContext::class,
+            ReadStatusContext::class,
         ),
     ),
 );

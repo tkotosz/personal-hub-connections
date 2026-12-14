@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Presentation\Http\GraphQL;
 
+use App\Presentation\Http\Callers;
 use JsonException;
 use Turnout\Http\Routing\Matched;
 
@@ -14,6 +15,10 @@ use Turnout\Http\Routing\Matched;
  */
 final readonly class ReadGraphQLRequest
 {
+    public function __construct(private Callers $callers)
+    {
+    }
+
     /** @param Matched<array{}> $matched the route has no parameters */
     public function __invoke(Matched $matched): GraphQLRequest|NoGraphQLRequest
     {
@@ -32,6 +37,7 @@ final readonly class ReadGraphQLRequest
             $body['query'],
             is_array($variables) ? self::named($variables) : null,
             is_string($operationName) ? $operationName : null,
+            $this->callers->of($matched->request),
         );
     }
 
