@@ -41,7 +41,7 @@ final readonly class PostgresCredentials implements Credentials
     private const string TEXT = "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'";
     private const string READ = 'Y-m-d\TH:i:s.u\Z';
     private const string COLUMNS = 'c.id, c.provider, c.name, c.kind, c.scopes, c.granted_scopes, c.account, c.status, '
-        . 'c.plain_fields, c.secret_fields_set, c.last_error';
+        . 'c.plain_fields, c.secret_fields_set, c.last_error, c.client_id';
 
     public function __construct(
         private PDO $pdo,
@@ -54,10 +54,7 @@ final readonly class PostgresCredentials implements Credentials
 
     public function provider(string $key): ?Provider
     {
-        $rows = $this->rows(
-            'SELECT key, definition, client_id, ' . self::time('client_set_at') . ' FROM providers WHERE key = ?',
-            [$key],
-        );
+        $rows = $this->rows('SELECT key, definition FROM providers WHERE key = ?', [$key]);
 
         return $rows === [] ? null : $this->toProvider($rows[0]);
     }
@@ -66,33 +63,8 @@ final readonly class PostgresCredentials implements Credentials
     {
         return array_map(
             $this->toProvider(...),
-            $this->rows(
-                'SELECT key, definition, client_id, ' . self::time('client_set_at') . ' FROM providers ORDER BY key',
-            ),
+            $this->rows('SELECT key, definition FROM providers ORDER BY key'),
         );
-    }
-
-    public function setClient(
-        ProviderDefinition $definition,
-        string $clientId,
-        string $clientSecret,
-        DateTimeImmutable $at,
-    ): Provider {
-        $this->run(fn () => $this->execute(
-            'INSERT INTO providers (key, definition, client_id, client_secret_sealed, client_set_at) VALUES (?, '
-            . '?, ?, ?, ?) '
-            . 'ON CONFLICT (key) DO UPDATE SET definition = excluded.definition, client_id = excluded.client_id, '
-            . 'client_secret_sealed = excluded.client_secret_sealed, client_set_at = excluded.client_set_at',
-            [
-                $definition->key,
-                self::json($definition->normalized()),
-                $clientId,
-                $this->sealer->seal($clientSecret),
-                $at->format(self::TIME),
-            ],
-        ));
-
-        return $this->provider($definition->key) ?? throw new RuntimeException('The provider was not kept');
     }
 
     public function confirmDefinition(ProviderDefinition $definition): Provider
@@ -106,20 +78,30 @@ final readonly class PostgresCredentials implements Credentials
         return $this->provider($definition->key) ?? throw new RuntimeException('The provider was not kept');
     }
 
-    public function clientSecret(string $provider): ?string
+    public function clientSecret(string $id): ?string
     {
-        $rows = $this->rows('SELECT client_secret_sealed FROM providers WHERE key = ?', [$provider]);
+        $rows = $this->rows('SELECT client_secret_sealed FROM credentials WHERE id = ?', [$id]);
         $sealed = $rows[0]['client_secret_sealed'] ?? null;
 
         return is_string($sealed) ? $this->sealer->open($sealed) : null;
     }
 
-    public function add(Credential $credential): Credential
+    public function setClient(string $id, string $clientId, string $clientSecret): Credential
+    {
+        $this->run(fn () => $this->execute(
+            'UPDATE credentials SET client_id = ?, client_secret_sealed = ? WHERE id = ?',
+            [$clientId, $this->sealer->seal($clientSecret), $id],
+        ));
+
+        return $this->mustFind($id);
+    }
+
+    public function add(Credential $credential, ?string $clientSecret): Credential
     {
         $id = Uuid7::at($credential->createdAt);
         $this->run(fn () => $this->execute(
-            'INSERT INTO credentials (id, provider, name, kind, scopes, status, created_at) VALUES (?, ?, ?, ?, '
-            . '?, ?, ?)',
+            'INSERT INTO credentials (id, provider, name, kind, scopes, status, created_at, client_id, '
+            . 'client_secret_sealed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 $id,
                 $credential->provider,
@@ -128,6 +110,8 @@ final readonly class PostgresCredentials implements Credentials
                 self::json($credential->scopes),
                 CredentialStatus::NotConnected->value,
                 $credential->createdAt->format(self::TIME),
+                $credential->clientId,
+                $clientSecret === null ? null : $this->sealer->seal($clientSecret),
             ],
         ));
 
@@ -543,6 +527,7 @@ final readonly class PostgresCredentials implements Credentials
             self::when($row['last_used_at'] ?? null),
             is_string($row['last_error'] ?? null) ? $row['last_error'] : null,
             self::strings($row['grants'] ?? null),
+            is_string($row['client_id'] ?? null) ? $row['client_id'] : null,
         );
     }
 
@@ -553,12 +538,7 @@ final readonly class PostgresCredentials implements Credentials
         $raw = $row['definition'] ?? null;
         $definition = is_string($raw) ? ProviderDefinition::from($key, self::decode($raw), $this->allowHttp) : null;
 
-        return new Provider(
-            $key,
-            $definition instanceof ProviderDefinition ? $definition : null,
-            is_string($row['client_id'] ?? null) ? $row['client_id'] : null,
-            self::when($row['client_set_at'] ?? null),
-        );
+        return new Provider($key, $definition instanceof ProviderDefinition ? $definition : null);
     }
 
     /** @param array<array-key, mixed> $row */

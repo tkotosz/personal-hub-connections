@@ -102,8 +102,8 @@ final readonly class Issue
             return new NotConnected($credential->id);
         }
         if ($tokens->expiresBefore($before)) {
-            $clientId = $this->credentials->provider($credential->provider)?->clientId;
-            $secret = $this->credentials->clientSecret($credential->provider);
+            $clientId = $credential->clientId;
+            $secret = $this->credentials->clientSecret($credential->id);
             if ($clientId === null || $secret === null) {
                 return new ClientMissing($credential->provider);
             }

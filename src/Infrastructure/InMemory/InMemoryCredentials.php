@@ -75,40 +75,33 @@ final class InMemoryCredentials implements Credentials
         return array_values($this->providers);
     }
 
-    public function setClient(
-        ProviderDefinition $definition,
-        string $clientId,
-        string $clientSecret,
-        DateTimeImmutable $at,
-    ): Provider {
-        $this->clientSecrets[$definition->key] = $clientSecret;
-
-        return $this->providers[$definition->key] = new Provider($definition->key, $definition, $clientId, $at);
-    }
-
     public function confirmDefinition(ProviderDefinition $definition): Provider
     {
-        $old = $this->providers[$definition->key] ?? null;
-
-        return $this->providers[$definition->key] = new Provider(
-            $definition->key,
-            $definition,
-            $old?->clientId,
-            $old?->clientSetAt,
-        );
+        return $this->providers[$definition->key] = new Provider($definition->key, $definition);
     }
 
-    public function clientSecret(string $provider): ?string
-    {
-        return $this->clientSecrets[$provider] ?? null;
-    }
-
-    public function add(Credential $credential): Credential
+    public function add(Credential $credential, ?string $clientSecret): Credential
     {
         $id = Uuid7::at($credential->createdAt);
         $this->credentials[$id] = $this->with($credential, ['id' => $id]);
+        if ($clientSecret !== null) {
+            $this->clientSecrets[$id] = $clientSecret;
+        }
 
         return $this->mustFind($id);
+    }
+
+    public function setClient(string $id, string $clientId, string $clientSecret): Credential
+    {
+        $this->clientSecrets[$id] = $clientSecret;
+        $this->credentials[$id] = $this->with($this->mustFind($id), ['clientId' => $clientId]);
+
+        return $this->mustFind($id);
+    }
+
+    public function clientSecret(string $id): ?string
+    {
+        return $this->clientSecrets[$id] ?? null;
     }
 
     public function credential(string $id): ?Credential

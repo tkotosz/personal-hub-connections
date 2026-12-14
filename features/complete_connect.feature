@@ -11,7 +11,6 @@ Feature: Complete a connect
 
   Background:
     Given the service "activities" offers the oauth2 provider "strava"
-    And the owner entered the client of "strava"
     And the owner made the connection "Strava write" at "strava" with the scopes "activity:read_all,activity:write"
 
   Scenario: The connection is connected

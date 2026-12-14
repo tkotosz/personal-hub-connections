@@ -27,10 +27,10 @@ use App\Application\ReadStatus\ReadModel\ProviderView;
 use App\Application\ReadStatus\ReadStatus;
 use App\Application\RevokeGrant\Data\GrantToRevoke;
 use App\Application\RevokeGrant\RevokeGrant;
+use App\Application\SetCredentialClient\Data\ClientToSet;
+use App\Application\SetCredentialClient\SetCredentialClient;
 use App\Application\SetCredentialFields\Data\FieldsToSet;
 use App\Application\SetCredentialFields\SetCredentialFields;
-use App\Application\SetProviderClient\Data\NewClient;
-use App\Application\SetProviderClient\SetProviderClient;
 use App\Domain\ClientMissing;
 use App\Domain\Credential;
 use App\Domain\InvalidClient;
@@ -80,13 +80,6 @@ final class AdminSubgraph
             sdl: file_get_contents(dirname(__DIR__, 4) . '/schema/admin.graphql'),
             resolvers: [
                 'Query.connectionsStatus' => fn (): array => $this->status(),
-                'Mutation.setProviderClient' => fn (mixed $root, array $args): array => $this->provider(
-                    $this->pipelines->run(SetProviderClient::class, new NewClient(
-                        self::text(self::input($args), 'provider'),
-                        self::text(self::input($args), 'clientId'),
-                        self::text(self::input($args), 'clientSecret'),
-                    )),
-                ),
                 'Mutation.confirmProviderDefinition' => fn (mixed $root, array $args): array => $this->provider(
                     $this->pipelines->run(
                         ConfirmProviderDefinition::class,
@@ -98,6 +91,15 @@ final class AdminSubgraph
                         self::text(self::input($args), 'provider'),
                         self::text(self::input($args), 'name'),
                         is_array(self::input($args)['scopes'] ?? null) ? self::input($args)['scopes'] : [],
+                        self::text(self::input($args), 'clientId'),
+                        self::text(self::input($args), 'clientSecret'),
+                    )),
+                ),
+                'Mutation.setCredentialClient' => fn (mixed $root, array $args): array => $this->credential(
+                    $this->pipelines->run(SetCredentialClient::class, new ClientToSet(
+                        self::text(self::input($args), 'id'),
+                        self::text(self::input($args), 'clientId'),
+                        self::text(self::input($args), 'clientSecret'),
                     )),
                 ),
                 'Mutation.connectCredential' => fn (mixed $root, array $args): array => $this->connect(
@@ -194,8 +196,6 @@ final class AdminSubgraph
                 JSON_UNESCAPED_SLASHES,
             ),
             'definedBy' => $view->definedBy,
-            'clientId' => $view->clientId,
-            'clientSetAt' => self::time($view->clientSetAt),
             'fields' => array_map(
                 static fn ($f): array => ['name' => $f->name, 'label' => $f->label, 'secret' => $f->secret],
                 $definition->fields ?? [],
@@ -244,6 +244,7 @@ final class AdminSubgraph
             'provider' => $credential->provider,
             'name' => $credential->name,
             'kind' => strtoupper($credential->kind->value),
+            'clientId' => $credential->clientId,
             'status' => strtoupper($credential->status->value),
             'scopes' => $credential->scopes,
             'grantedScopes' => $credential->grantedScopes,
@@ -403,7 +404,7 @@ final class AdminSubgraph
                 "The values do not fit the provider: $error->reason.",
             ],
             $error instanceof UnknownCredential => [['id'], 'NOT_FOUND', 'No such connection.'],
-            $error instanceof ClientMissing => [null, 'CLIENT_MISSING', "Enter the provider's client first."],
+            $error instanceof ClientMissing => [null, 'CLIENT_MISSING', 'Enter the connection\'s client first.'],
             $error instanceof NotConfirmed => [
                 null,
                 'DEFINITION_NOT_CONFIRMED',

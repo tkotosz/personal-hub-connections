@@ -12,7 +12,6 @@ use App\Application\ReadStatus\ReadModel\ProviderView;
 use App\Domain\Catalog;
 use App\Domain\Credentials;
 use App\Domain\InvalidDefinition;
-use App\Domain\Kind;
 use App\Domain\Provider;
 use App\Domain\ProviderDefinition;
 
@@ -73,7 +72,6 @@ final readonly class BuildStatus
             $confirmed === null => ProviderState::Unconfirmed,
             $valid === null && $offered !== null => ProviderState::DefinitionChanged,
             $valid !== null && !$valid->equals($confirmed) => ProviderState::DefinitionChanged,
-            $confirmed->kind === Kind::OAuth2 && $stored->clientId === null => ProviderState::ClientMissing,
             default => ProviderState::Ready,
         };
 
@@ -84,8 +82,6 @@ final readonly class BuildStatus
             $confirmed !== null && $valid !== null && !$valid->equals($confirmed) ? $valid : null,
             $problem,
             $this->catalog->definedBy($key),
-            $stored?->clientId,
-            $stored?->clientSetAt,
             $needs,
         );
     }

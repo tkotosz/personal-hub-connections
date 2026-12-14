@@ -30,16 +30,12 @@ final class ApplicationTest extends TestCase
         $catalog->need('activities', 'strava', ['activity:read_all']);
         $kernel->container()->get(InMemoryOAuthClient::class)->codes[] = 'code-ok';
 
-        self::graphql(
-            $kernel,
-            'mutation { setProviderClient(input: {provider: "strava", clientId: "c1", clientSecret: "s1"}) { '
-            . 'userErrors { code } } }',
-        );
         $created = self::graphql(
             $kernel,
             'mutation { createCredential(input: {provider: "strava", name: "Strava read", '
-            . 'scopes: ["activity:read_all"]}) { credential { id } } }',
+            . 'scopes: ["activity:read_all"], clientId: "c1", clientSecret: "s1"}) { credential { id clientId } } }',
         );
+        self::assertSame('c1', self::text($created, 'createCredential', 'credential', 'clientId'));
         $id = self::text($created, 'createCredential', 'credential', 'id');
         $address = self::text(
             self::graphql($kernel, "mutation { connectCredential(id: \"$id\") { authorizeUrl } }"),

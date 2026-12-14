@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Application;
 
-use App\Application\SetProviderClient\Data\NewClient;
-use App\Application\SetProviderClient\SetProviderClient;
+use App\Application\SetCredentialClient\Data\ClientToSet;
+use App\Application\SetCredentialClient\SetCredentialClient;
+use App\Domain\Credential;
 use App\Domain\InvalidClient;
 use App\Domain\WrongKind;
 use App\Infrastructure\InMemory\InMemoryCredentials;
@@ -15,8 +16,8 @@ use Behat\Step\When;
 use Turnout\Pipelines;
 use Webmozart\Assert\Assert;
 
-/** The steps of the SetProviderClient use case (features/set_provider_client.feature). */
-final class SetProviderClientContext implements Context
+/** The steps of the SetCredentialClient use case (features/set_credential_client.feature). */
+final class SetCredentialClientContext implements Context
 {
     public function __construct(
         private readonly Pipelines $pipelines,
@@ -25,26 +26,21 @@ final class SetProviderClientContext implements Context
     ) {
     }
 
-    #[When('the owner enters the client :id with secret :secret for :provider')]
-    public function theOwnerEntersTheClient(string $id, string $secret, string $provider): void
+    #[When('the owner gives :name the client :id with secret :secret')]
+    public function theOwnerGivesTheClient(string $name, string $id, string $secret): void
     {
         $this->lastResult->value = $this->pipelines->run(
-            SetProviderClient::class,
-            new NewClient($provider, $id, $secret),
+            SetCredentialClient::class,
+            new ClientToSet(ConnectionsContext::find($this->credentials, $name)->id, $id, $secret),
         );
     }
 
-    #[Then(':provider has the client :id')]
-    public function hasTheClient(string $provider, string $id): void
+    #[Then('its client secret is :secret')]
+    public function itsClientSecretIs(string $secret): void
     {
-        Assert::same($this->credentials->provider($provider)?->clientId, $id);
-        Assert::same($this->credentials->clientSecret($provider), 's3cret');
-    }
-
-    #[Then(':provider has no client')]
-    public function hasNoClient(string $provider): void
-    {
-        Assert::null($this->credentials->provider($provider)?->clientId);
+        $credential = $this->lastResult->value;
+        Assert::isInstanceOf($credential, Credential::class);
+        Assert::same($this->credentials->clientSecret($credential->id), $secret);
     }
 
     #[Then('the client is refused')]

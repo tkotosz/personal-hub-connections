@@ -9,17 +9,19 @@ outside service. Its contract is personal-hub's `contract/connections.md`. Built
 
 - **Providers** come from the services' `connections.yaml` files, which personal-hub collects into
   a catalog (`var/connections/catalog.json`, mounted at `/catalog`). connections keeps the
-  definition the owner confirmed (entering the client, or the first `fields` connection) and uses
-  that one; a changed definition waits for the owner's confirmation.
+  definition the owner confirmed (the provider's first connection confirms it) and uses that
+  one; a changed definition waits for the owner's confirmation.
 - **Kinds:** `oauth2` (authorization code with PKCE when the provider uses it, or client
   credentials; connections refreshes) and `fields` (values the owner types, with an optional
   expiry, and an optional `apply` that gives the ready header or query value).
-- **Connections** are named and granted to services, at most one per service and provider; a
-  grant needs the scopes the service lists.
+- **Connections** are named, each self-contained: its provider, its own client (the app at an
+  oauth2 provider: two connections may use the same app or different ones), its scopes and its
+  tokens or values. They are granted to services, at most one per service and provider; a grant
+  needs the scopes the service lists.
 - **Services ask** at `GET /connections/<provider>/credential` with their `SERVICE_TOKEN`; an
   access token expiring within 5 minutes is refreshed first, one refresh at a time (a row lock).
 - **Admin GraphQL** at `/graphql/admin` (`schema/admin.graphql`), for the owner only: the status
-  (no secret is ever in it), clients, connections, connects, grants.
+  (no secret is ever in it), connections with their clients, connects, grants.
 - **Tools for Claude** (`mcp-tools/admin.graphql`): `connections_status`, read only.
 - **Reminders** through the notifier 14 and 2 days before a known expiry, and once when a
   connection turns failing; `connections.connection.*` and `connections.grant.*` events.

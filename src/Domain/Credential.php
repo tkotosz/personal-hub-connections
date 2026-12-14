@@ -8,9 +8,10 @@ use DateTimeImmutable;
 use Tkotosz\NoThrow\NoThrow;
 
 /**
- * A connection: a named credential of the owner's at a provider, with the scopes asked for and
- * granted, the services it is granted to, and where it stands. Its secrets (tokens, secret
- * field values) are not in it: the store hands them out only to the use cases that need them.
+ * A connection: a named credential of the owner's at a provider, with its own client (the app at
+ * an oauth2 provider, its id here), the scopes asked for and granted, the services it is granted
+ * to, and where it stands. Its secrets (the client secret, tokens, secret field values) are not
+ * in it: the store hands them out only to the use cases that need them.
  */
 final readonly class Credential
 {
@@ -39,6 +40,7 @@ final readonly class Credential
         public ?DateTimeImmutable $lastUsedAt = null,
         public ?string $lastError = null,
         public array $grants = [],
+        public ?string $clientId = null,
     ) {
     }
 

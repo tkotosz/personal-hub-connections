@@ -1,7 +1,7 @@
 query ConnectionsStatus
 @mcpTool(
   name: "connections_status"
-  description: "Where the owner's outside connections stand (Strava, Ride with GPS, Google Drive, API keys): each provider (state: READY, CLIENT_MISSING, UNCONFIRMED, DEFINITION_CHANGED or INVALID, with the problem), what each hub service needs of it and which connection is granted for that, and each connection (status CONNECTED, NOT_CONNECTED or FAILING with the provider's reason, scopes, account, expiry, last use, the services it is granted to). It never shows a secret, and no tool sets one: connecting, entering keys and granting happen on the admin app's Connections screen, {ADMIN_URL}/connections — give the owner that link when something needs doing there."
+  description: "Where the owner's outside connections stand (Strava, Ride with GPS, Google Drive, API keys): each provider (state: READY, UNCONFIRMED, DEFINITION_CHANGED or INVALID, with the problem), what each hub service needs of it and which connection is granted for that, and each connection (status CONNECTED, NOT_CONNECTED or FAILING with the provider's reason, scopes, account, expiry, last use, the services it is granted to). It never shows a secret, and no tool sets one: connecting, entering keys and granting happen on the admin app's Connections screen, {ADMIN_URL}/connections — give the owner that link when something needs doing there."
 ) {
   connectionsStatus {
     providers {

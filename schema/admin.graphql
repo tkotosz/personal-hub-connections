@@ -28,15 +28,14 @@ enum ProviderGrant {
 
 """
 Where a provider stands, the first that applies: INVALID (no definition connections can use),
-UNCONFIRMED (none confirmed yet: entering the client, or the first fields connection, confirms
-it), DEFINITION_CHANGED (the files offer another definition than the confirmed one, which stays
-in use until confirmed), CLIENT_MISSING (an oauth2 provider without its client), READY.
+UNCONFIRMED (none confirmed yet: the first connection made confirms it), DEFINITION_CHANGED
+(the files offer another definition than the confirmed one, which stays in use until confirmed),
+READY.
 """
 enum ProviderState {
   INVALID
   UNCONFIRMED
   DEFINITION_CHANGED
-  CLIENT_MISSING
   READY
 }
 
@@ -56,9 +55,6 @@ type ConnectionProvider {
   offeredDefinition: String
   "The services whose connections.yaml defines it."
   definedBy: [String!]!
-  "The client's id; its secret is never shown."
-  clientId: String
-  clientSetAt: DateTime
   "The values a fields connection of it takes."
   fields: [ProviderField!]!
   "Whether a fields connection of it has an expiry date the owner enters."
@@ -87,12 +83,14 @@ enum CredentialStatus {
   FAILING
 }
 
-"A connection: a named credential of the owner's at a provider."
+"A connection: a named credential of the owner's at a provider, with its own client (oauth2)."
 type Credential {
   id: ID!
   provider: String!
   name: String!
   kind: ProviderKind!
+  "The id of its client, the app at the provider (oauth2); the secret is never shown."
+  clientId: String
   status: CredentialStatus!
   "The scopes asked for when connecting (oauth2)."
   scopes: [String!]!
@@ -163,8 +161,8 @@ type DeleteCredentialPayload {
   userErrors: [UserError!]!
 }
 
-input SetProviderClientInput {
-  provider: String!
+input SetCredentialClientInput {
+  id: ID!
   clientId: String!
   clientSecret: String!
 }
@@ -179,6 +177,9 @@ input CreateCredentialInput {
   name: String!
   "The scopes to ask for (oauth2)."
   scopes: [String!] = []
+  "Its client, the app registered at the provider (oauth2): 1 to 500 characters each."
+  clientId: String
+  clientSecret: String
 }
 
 input CompleteCredentialConnectInput {
@@ -216,12 +217,12 @@ type Query {
 }
 
 type Mutation {
-  "Enters an oauth2 provider's client; confirms the definition offered now."
-  setProviderClient(input: SetProviderClientInput!): ConnectionProviderPayload!
   "Confirms the definition the files offer now: it is used from now on."
   confirmProviderDefinition(input: ConfirmProviderDefinitionInput!): ConnectionProviderPayload!
-  "Makes a named connection at a provider, not connected yet."
+  "Makes a named connection at a provider, not connected yet (with its client, for oauth2); the first one confirms the provider's definition."
   createCredential(input: CreateCredentialInput!): CredentialPayload!
+  "Replaces an oauth2 connection's client (a rotated secret, another app); connect it again to use it."
+  setCredentialClient(input: SetCredentialClientInput!): CredentialPayload!
   "Starts an oauth2 connect: the address to send the browser to (or, with client credentials, connects now)."
   connectCredential(id: ID!): ConnectCredentialPayload!
   "Finishes a connect with what the provider sent the browser back with (the admin app's callback page)."

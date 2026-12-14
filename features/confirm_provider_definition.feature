@@ -10,7 +10,7 @@ Feature: Confirm a provider's changed definition
 
   Background:
     Given the service "activities" offers the oauth2 provider "strava"
-    And the owner entered the client of "strava"
+    And the owner made the connection "Strava" at "strava" with the scopes "read"
 
   Scenario: A changed definition waits for the owner
     When the service "activities" offers "strava" with the token address "https://elsewhere.example/token"

@@ -14,8 +14,8 @@ use App\Tests\Application\GrantCredentialContext;
 use App\Tests\Application\ReadStatusContext;
 use App\Tests\Application\RevokeGrantContext;
 use App\Tests\Application\SendRemindersContext;
+use App\Tests\Application\SetCredentialClientContext;
 use App\Tests\Application\SetCredentialFieldsContext;
-use App\Tests\Application\SetProviderClientContext;
 use App\Tests\TestContainer;
 use Behat\Config\Config;
 use Behat\Config\Profile;
@@ -33,7 +33,7 @@ return new Config()->withProfile(
             'autowire' => true,
         ])->withContexts(
             ConnectionsContext::class,
-            SetProviderClientContext::class,
+            SetCredentialClientContext::class,
             ConfirmProviderDefinitionContext::class,
             CreateCredentialContext::class,
             ConnectCredentialContext::class,
