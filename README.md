@@ -28,8 +28,11 @@ outside service. Its contract is personal-hub's `contract/connections.md`. Built
 - Every secret is sealed (libsodium secretbox, `CONNECTIONS_ENCRYPTION_KEY`); no request to a
   provider and no answer from one is logged. Nothing is ever revoked at a provider (a revoke
   there ends every authorization of the app for the account).
-- `GET /health`, `GET /metrics` (`connections_…`), JSON logs, traces, migrations in
-  `connections-migrate`, as every personal-hub service.
+- `GET /health`, `GET /metrics` (`connections_…`), JSON logs (`runId` beside `traceId` on the
+  line of a step that threw), traces with a span for every Turnout run and stage
+  (`tkotosz/turnout-opentelemetry`), migrations in `connections-migrate`, as every personal-hub
+  service.
+- **Failed runs** kept to replay: see below.
 
 ## Running it
 
@@ -54,6 +57,30 @@ From personal-hub's `bin/platform-services` (`var/platform-services/connections.
 (`https://admin.<domain>/connections/callback`), `CONNECTIONS_CATALOG` (default
 `/catalog/catalog.json`), `CONNECTIONS_ALLOW_HTTP=true` only for local stand-in providers.
 
+## Failed runs
+
+A run where a step threw (a request, a command, a use case run from a resolver, the credential
+endpoint or the reminders) is kept as a file in `var/traces/`, on the volume `connections-traces`
+(personal-hub's `compose.yaml`, on all three containers; it lasts across deploys). Only the failed
+runs, without values (secrets and data never go in them): what ran, on which rail, how long, and
+what threw where. At most 200 a pipeline, the oldest removed first. The tests keep none.
+
+The log line of a step that threw names its run (`runId` beside `traceId`); so does its span in
+the monitoring (`turnout.run_id`). The run's file is `var/traces/<pipeline>/<runId>.json`, its
+pipeline's document in `var/traces/_pipelines/`.
+
+To replay one, copy the pipeline's folder and `_pipelines/` from the server (personal-hub's
+`bin/run-fetch connections <run id>` copies them into its `var/runs/connections/`), then, here, on
+the host:
+
+```sh
+vendor/bin/turnout view --traces ../personal-hub/var/runs/connections  # on boards, in the browser
+vendor/bin/turnout run <run id> --traces ../personal-hub/var/runs/connections   # as text
+```
+
+Locally the runs stay in the local platform's volume: in personal-hub, `docker compose exec
+connections vendor/bin/turnout runs --failed`.
+
 ## Testing
 
 - `features/`: the business rules, one feature per use case (Behat, the in-memory store and
@@ -62,3 +89,5 @@ From personal-hub's `bin/platform-services` (`var/platform-services/connections.
 - `tests/Ports/`: the GraphQL endpoint and the credential endpoint.
 - `tests/Contract/`: the in-memory and PostgreSQL stores, the same cases (and no secret in the clear).
 - `tests/EndToEnd/`: the booted service: the owner connects and grants, a service gets its token.
+- `tests/Architecture/`: the layers (phpat, in PHPStan) and the conventions (every context listed
+  in `behat.php`, every endpoint in `Api`, every command in `Cli`).

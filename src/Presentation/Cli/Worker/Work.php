@@ -8,7 +8,9 @@ use AMQPChannel;
 use App\Application\SendReminders\Data\ReminderRound;
 use App\Application\SendReminders\Data\RemindersSent;
 use App\Application\SendReminders\SendReminders;
+use Closure;
 use Generator;
+use OpenTelemetry\Context\Context;
 use PDO;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -46,9 +48,9 @@ final readonly class Work
         $failed = new FailedRounds();
         $remindedAt = 0;
         for ($round = 1;; ++$round) {
-            $result = $this->round($relay);
+            $result = $this->onRootContext(fn (): ?array => $this->round($relay));
             if ($result !== null && time() - $remindedAt >= 3600) {
-                $result = $this->remind() ? $result : null;
+                $result = $this->onRootContext($this->remind(...)) ? $result : null;
                 $remindedAt = $result === null ? $remindedAt : time();
             }
             if ($result === null && $failed->oneMore()) {
@@ -71,6 +73,26 @@ final readonly class Work
             if ($sent === 0 && $handled === 0) {
                 sleep($input->pause);
             }
+        }
+    }
+
+    /**
+     * Work on the root context (a round, a scheduled job): its spans (the outbox's queries, a
+     * job's run) start traces of their own, and its log lines name no trace. The worker's run has
+     * a span too (the container's Observer), open as long as the worker runs: work inside it
+     * would make the worker's whole life one trace.
+     *
+     * @template T
+     * @param Closure(): T $work
+     * @return T
+     */
+    private function onRootContext(Closure $work): mixed
+    {
+        $scope = Context::getRoot()->activate();
+        try {
+            return $work();
+        } finally {
+            $scope->detach();
         }
     }
 
