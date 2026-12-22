@@ -28,7 +28,8 @@ outside service. Its contract is personal-hub's `contract/connections.md`. Built
 - Every secret is sealed (libsodium secretbox, `CONNECTIONS_ENCRYPTION_KEY`); no request to a
   provider and no answer from one is logged. Nothing is ever revoked at a provider (a revoke
   there ends every authorization of the app for the account).
-- `GET /health`, `GET /metrics` (`connections_…`), JSON logs (`runId` beside `traceId` on the
+- `GET /health`, `GET /metrics` (`connections_…`; `connections_grant_failing` says for each service
+  and provider whether the connection granted fails), JSON logs (`runId` beside `traceId` on the
   line of a step that threw), traces with a span for every Turnout run and stage
   (`tkotosz/turnout-opentelemetry`), migrations in `connections-migrate`, as every personal-hub
   service.

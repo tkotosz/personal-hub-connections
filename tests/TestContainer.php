@@ -90,6 +90,7 @@ final class TestContainer
     {
         $pdo = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
         $pdo->exec('CREATE TABLE credentials (id TEXT PRIMARY KEY, status TEXT)');
+        $pdo->exec('CREATE TABLE grants (service TEXT, provider TEXT, credential_id TEXT)');
         $pdo->exec('CREATE TABLE outbox (id TEXT PRIMARY KEY)');
 
         return $pdo;
