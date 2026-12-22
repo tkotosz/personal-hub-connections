@@ -47,12 +47,11 @@ use Turnout\Trace\Keep;
 use Turnout\Trace\Traces;
 
 // What autowiring can't handle: every other class is created from its constructor. The settings
-// come from environment variables: personal-hub's bin/platform-services writes them into
-// var/platform-services/connections.env, which its compose.yaml passes on.
+// come from environment variables (README, "The image").
 
 // a setting the service cannot run without
 $required = static fn (Container $c, string $name): string => $c->get(Environment::class)->variable($name)
-    ?? throw new LogicException("$name is not set (personal-hub's bin/platform-services writes it)");
+    ?? throw new LogicException("$name is not set (README, \"The image\")");
 // http:// provider addresses allowed: only for local stand-ins (personal-hub's e2e check)
 $allowHttp = static fn (Container $c): bool
     => $c->get(Environment::class)->variable('CONNECTIONS_ALLOW_HTTP') === 'true';
@@ -135,7 +134,7 @@ return [
 
     // the runs where something broke (a step threw), kept to replay (README "Failed runs"):
     // without values (they may hold personal data), at most 200 a pipeline, the oldest removed
-    // first, in var/traces (a volume in personal-hub's compose.yaml). The tests keep none
+    // first, in var/traces (a volume on the hub). The tests keep none
     // (TestContainer).
     Traces::class => static fn (): Traces => new Traces(
         dirname(__DIR__) . '/var/traces',
@@ -146,7 +145,7 @@ return [
     ),
 
     // a span for every run and each of its stages (tkotosz/turnout-opentelemetry), from the
-    // tracer provider OpenTelemetry's autoloading set up (OTEL_* in personal-hub's compose.yaml):
+    // tracer provider OpenTelemetry's autoloading set up (the OTEL_* settings):
     // a run's span is a child of the span current when it starts (the request's, an event's
     // consumer span)
     Observer::class => static fn (): Observer => new Spans(Globals::tracerProvider()->getTracer('turnout')),
