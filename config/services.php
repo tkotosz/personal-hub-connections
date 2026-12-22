@@ -24,6 +24,8 @@ use Monolog\Level;
 use Monolog\Logger;
 use Monolog\LogRecord;
 use OpenTelemetry\API\Globals;
+use PersonalHub\Sdk\Actor\Actor;
+use PersonalHub\Sdk\Actor\ActorExtension;
 use PersonalHub\Sdk\Correlation\CorrelationId;
 use PersonalHub\Sdk\Logging\LogContext;
 use Psr\Clock\ClockInterface;
@@ -103,8 +105,11 @@ return [
     EventRecorder::class => static fn (Container $c): EventRecorder => new EventRecorder(
         new PdoOutbox($c->get(PDO::class)),
         'connections',
-        [new TraceContext(), $c->get(CorrelationIdExtension::class)],
+        [new TraceContext(), $c->get(CorrelationIdExtension::class), $c->get(ActorExtension::class)],
     ),
+    // who does what is being done (personal-hub contract/events.md): the request's client, or
+    // `system` outside a request
+    Actor::class => static fn (): Actor => new Actor(),
 
     // log lines: JSON on the error output, with service, level, correlationId and traceId
     // (personal-hub contract); LOG_LEVEL sets the lowest level written (info by default). The
