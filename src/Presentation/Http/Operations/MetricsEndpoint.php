@@ -17,7 +17,8 @@ use Turnout\Pipeline\Pipeline;
 /**
  * GET /metrics (personal-hub contract): Prometheus text, metric names `connections_…`, read from the
  * database at each scrape: the events waiting in the outbox (an outbox that does not drain means
- * the worker or the broker is down; the platform's alert reads it) and the connections by status.
+ * the worker or the broker is down; the platform's alert reads it), the connections by status, and
+ * for each grant whether its connection fails (the platform's alert names the service by it).
  */
 final readonly class MetricsEndpoint
 {
@@ -49,7 +50,31 @@ final readonly class MetricsEndpoint
                     . $this->byStatus($status),
                 ['not_connected', 'connected', 'failing'],
             ),
+            '# HELP connections_grant_failing Whether the connection a service was granted at a provider is failing '
+            . '(1: the owner reconnects it).',
+            '# TYPE connections_grant_failing gauge',
+            ...$this->grants(),
         ]) . "\n";
+    }
+
+    /** @return list<string> a line for each grant; service and provider names hold no character to escape */
+    private function grants(): array
+    {
+        $grants = $this->pdo->query(
+            'SELECT grants.service, grants.provider,'
+            . " CASE WHEN credentials.status = 'failing' THEN 1 ELSE 0 END AS failing"
+            . ' FROM grants JOIN credentials ON credentials.id = grants.credential_id'
+            . ' ORDER BY grants.service, grants.provider',
+        );
+        $lines = [];
+        foreach ($grants === false ? [] : $grants->fetchAll(PDO::FETCH_NUM) as $row) {
+            [$service, $provider, $failing] = is_array($row) ? $row : [null, null, null];
+            if (is_string($service) && is_string($provider) && is_numeric($failing)) {
+                $lines[] = "connections_grant_failing{service=\"$service\",provider=\"$provider\"} " . (int) $failing;
+            }
+        }
+
+        return $lines;
     }
 
     private function count(string $table): int

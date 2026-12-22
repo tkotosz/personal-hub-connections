@@ -8,6 +8,7 @@ use App\Infrastructure\InMemory\InMemoryCatalog;
 use App\Infrastructure\InMemory\InMemoryOAuthClient;
 use App\Tests\Application\ConnectionsContext;
 use App\Tests\TestContainer;
+use PDO;
 use PHPUnit\Framework\TestCase;
 use Turnout\Kernel;
 use Turnout\Testing\Requests;
@@ -132,6 +133,24 @@ final class ApplicationTest extends TestCase
             (string) $kernel->handle(Requests::get('/mcp-tools/admin.graphql'))->getBody(),
         );
         self::assertSame(404, $kernel->handle(Requests::get('/nothing'))->getStatusCode());
+    }
+
+    public function testTheMetricsNameTheServicesWhoseConnectionFails(): void
+    {
+        $kernel = TestContainer::kernel();
+        $pdo = $kernel->container()->get(PDO::class);
+        $pdo->exec("INSERT INTO credentials (id, status) VALUES ('c1', 'failing'), ('c2', 'connected')");
+        $pdo->exec("INSERT INTO grants (service, provider, credential_id) VALUES ('mail', 'gmail', 'c1'),"
+            . " ('notifier', 'gmail', 'c1'), ('activities', 'garmin', 'c2')");
+
+        $metrics = (string) $kernel->handle(Requests::get('/metrics'))->getBody();
+
+        self::assertStringContainsString(
+            "connections_grant_failing{service=\"activities\",provider=\"garmin\"} 0\n"
+            . "connections_grant_failing{service=\"mail\",provider=\"gmail\"} 1\n"
+            . "connections_grant_failing{service=\"notifier\",provider=\"gmail\"} 1\n",
+            $metrics,
+        );
     }
 
     /** The answer's data. */
