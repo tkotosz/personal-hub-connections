@@ -35,34 +35,44 @@ outside service. Its contract is personal-hub's `contract/connections.md`. Built
   service.
 - **Failed runs** kept to replay: see below.
 
-## Running it
-
-It runs as part of personal-hub's platform (its core `compose.yaml`, the pinned image).
+## Checking it
 
 ```sh
 make test      # Behat and PHPUnit against a PostgreSQL of its own (no platform needed)
 make lint      # PHPStan (level max, the layers) and PHPCS
-make image     # the release image, tkotosz/personal-hub-connections:<VERSION>, built locally
-make dev       # this checkout's build in personal-hub's running platform (../personal-hub)
-make dev-stop  # back to the pinned image
 ```
 
 In personal-hub, `make contract-verify` checks it with the other services, and its end-to-end
 check (`tests/e2e/connections.test.mjs`) connects a stand-in provider and asks for a credential.
 
-## Settings
+## The image
 
-From personal-hub's `bin/platform-services` (`var/platform-services/connections.env`) and
-`compose.yaml`: `DATABASE_URL`, `MESSAGE_BROKER_URL`, `SERVICE_TOKEN_SECRET` (to check callers),
-`CONNECTIONS_ENCRYPTION_KEY` (32 bytes, base64; made once), `CONNECTIONS_CALLBACK_URL`
-(`https://admin.<domain>/connections/callback`), `CONNECTIONS_CATALOG` (default
-`/catalog/catalog.json`), `CONNECTIONS_ALLOW_HTTP=true` only for local stand-in providers.
+`tkotosz/personal-hub-connections:X.Y.Z`, published by the release `vX.Y.Z`. HTTP on port 8080: `/graphql/admin`, `/mcp-tools/admin.graphql`, `/health`, `/metrics`, and `/credential` for the services.
+
+| Setting | What it is |
+|---|---|
+| `DATABASE_URL` | PostgreSQL, `postgresql://user:password@host:5432/database` |
+| `MESSAGE_BROKER_URL` | RabbitMQ with the events exchange, `amqp://user:password@host:5672/%2f` |
+| `SERVICE_TOKEN_SECRET` | What the callers' identity tokens are checked with |
+| `CONNECTIONS_ENCRYPTION_KEY` | 32 bytes, base64: what the stored secrets are sealed with. A new key loses them all |
+| `CONNECTIONS_CALLBACK_URL` | Where providers send the owner back, `https://admin.<domain>/connections/callback` |
+| `CONNECTIONS_CATALOG` | The hub's list of connections, default `/catalog/catalog.json` |
+| `CONNECTIONS_ALLOW_HTTP` | `true` only for local stand-in providers |
+| `OTEL_*` | OpenTelemetry's own settings; off without `OTEL_PHP_AUTOLOAD_ENABLED=true` |
+
+| Command | When |
+|---|---|
+| (the image's own) | The HTTP server |
+| `vendor/bin/turnout db:migrate` | Once before each new version starts |
+| `vendor/bin/turnout worker:run` | Always running: sends the events, reminds of what expires |
+
+It writes to `/tmp` and to `/app/var/traces` ("Failed runs"), the volume `connections-traces` on the hub.
 
 ## Failed runs
 
 A run where a step threw (a request, a command, a use case run from a resolver, the credential
 endpoint or the reminders) is kept as a file in `var/traces/`, on the volume `connections-traces`
-(personal-hub's `compose.yaml`, on all three containers; it lasts across deploys). Only the failed
+(personal-hub's `services/connections.yaml`, on all three containers; it lasts across deploys). Only the failed
 runs, without values (secrets and data never go in them): what ran, on which rail, how long, and
 what threw where. At most 200 a pipeline, the oldest removed first. The tests keep none.
 

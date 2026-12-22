@@ -15,7 +15,7 @@ use function Safe\sodium_crypto_secretbox_open;
 /**
  * Seals the secrets connections keeps (client secrets, tokens, secret field values) with
  * libsodium's secretbox and `CONNECTIONS_ENCRYPTION_KEY` (32 bytes, base64; made once by
- * personal-hub's bin/platform-services): a fresh nonce for each, stored before the box, as
+ * the hub): a fresh nonce for each, stored before the box, as
  * base64 text.
  */
 final readonly class Sealer
