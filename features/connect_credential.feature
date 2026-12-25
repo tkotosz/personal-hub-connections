@@ -6,7 +6,8 @@ Feature: Connect an oauth2 connection
   Rules:
     - The login page's address carries the client id, connections' own callback address, the
       connection's scopes, a one-use state and the provider's own parameters.
-    - With PKCE, it carries the challenge of a verifier connections keeps.
+    - With PKCE, it carries the challenge of a verifier connections keeps: its hash, or the verifier
+      itself at a provider that supports only that.
     - A client-credentials provider has no login page: the connection is connected at once.
 
   Scenario: The browser is sent to the login page
@@ -27,6 +28,12 @@ Feature: Connect an oauth2 connection
     Then the address has "code_challenge_method" "S256"
     And the address carries a code challenge
 
+  Scenario: A provider that supports only plain PKCE gets the verifier itself
+    Given the service "shows" offers the oauth2 provider "lists" with plain PKCE
+    And the owner made the connection "Lists" at "lists" with the scopes "write"
+    When the owner connects "Lists"
+    Then the address has "code_challenge_method" "plain"
+    And the address has "code_challenge" "token-2"
 
   Scenario: Client credentials connect at once
     Given the service "weather" offers the oauth2 provider "forecasts" with client credentials

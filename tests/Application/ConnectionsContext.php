@@ -92,6 +92,12 @@ final class ConnectionsContext implements Context
         ]);
     }
 
+    #[Given('the service :service offers the oauth2 provider :key with plain PKCE')]
+    public function theServiceOffersTheOAuth2ProviderWithPlainPkce(string $service, string $key): void
+    {
+        $this->catalog->offer($service, $key, ['name' => ucfirst($key), 'pkce' => 'plain'] + self::strava());
+    }
+
     #[Given('the service :service offers the oauth2 provider :key with client credentials')]
     public function theServiceOffersTheOAuth2ProviderWithClientCredentials(string $service, string $key): void
     {

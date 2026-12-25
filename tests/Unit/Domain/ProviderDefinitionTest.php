@@ -72,6 +72,7 @@ final class ProviderDefinitionTest extends TestCase
             ['authorize_params' => ['redirect_uri' => 'https://evil.example']] + $strava,
             'redirect_uri',
         ];
+        yield 'an unknown PKCE method' => [['pkce' => 'S256'] + $strava, 'pkce'];
         yield 'an unknown kind' => [['kind' => 'magic'] + $strava, 'kind'];
         yield 'no fields' => [['name' => 'Key', 'kind' => 'fields', 'fields' => []], 'fields'];
         yield 'two fields of one name' => [

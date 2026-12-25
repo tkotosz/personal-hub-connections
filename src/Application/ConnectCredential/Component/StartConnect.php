@@ -15,6 +15,7 @@ use App\Domain\Kind;
 use App\Domain\NotConfirmed;
 use App\Domain\OAuthClient;
 use App\Domain\PendingConnect;
+use App\Domain\Pkce;
 use App\Domain\ProviderRefused;
 use App\Domain\ProviderUnavailable;
 use App\Domain\RandomTokens;
@@ -80,7 +81,7 @@ final readonly class StartConnect
         }
 
         $state = $this->random->token();
-        $verifier = $definition->pkce ? $this->random->token() : null;
+        $verifier = $definition->pkce !== Pkce::None ? $this->random->token() : null;
         $this->credentials->rememberConnect(new PendingConnect(
             hash('sha256', $state),
             $credential->id,
@@ -96,8 +97,7 @@ final readonly class StartConnect
             'state' => $state,
         ];
         if ($verifier !== null) {
-            $params['code_challenge'] = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
-            $params['code_challenge_method'] = 'S256';
+            $params = [...$params, ...$definition->pkce->challenge($verifier)];
         }
         $address = (string) $definition->authorizeUrl;
 
