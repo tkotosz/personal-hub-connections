@@ -11,8 +11,8 @@ outside service. Its contract is personal-hub's `contract/connections.md`. Built
   a catalog (`var/connections/catalog.json`, mounted at `/catalog`). connections keeps the
   definition the owner confirmed (the provider's first connection confirms it) and uses that
   one; a changed definition waits for the owner's confirmation.
-- **Kinds:** `oauth2` (authorization code with PKCE when the provider uses it, or client
-  credentials; connections refreshes) and `fields` (values the owner types, with an optional
+- **Kinds:** `oauth2` (authorization code, with PKCE when the provider uses it: `pkce: true` is S256, `plain` for
+  a provider that supports only that; or client credentials; connections refreshes) and `fields` (values the owner types, with an optional
   expiry, and an optional `apply` that gives the ready header or query value).
 - **Connections** are named, each self-contained: its provider, its own client (the app at an
   oauth2 provider: two connections may use the same app or different ones), its scopes and its

@@ -36,7 +36,7 @@ final readonly class ProviderDefinition
         public ?string $tokenUrl,
         public string $scopeSeparator,
         public ClientAuth $clientAuth,
-        public bool $pkce,
+        public Pkce $pkce,
         public array $authorizeParams,
         public ?string $account,
         public array $fields,
@@ -105,9 +105,9 @@ final readonly class ProviderDefinition
         if ($clientAuth === null) {
             return $invalid('client_auth: body or basic');
         }
-        $pkce = $raw['pkce'] ?? false;
-        if (!is_bool($pkce)) {
-            return $invalid('pkce: true or false');
+        $pkce = Pkce::from($raw['pkce'] ?? false);
+        if ($pkce === null) {
+            return $invalid('pkce: true, false or plain');
         }
         $params = $raw['authorize_params'] ?? [];
         if (!is_array($params)) {
@@ -201,7 +201,7 @@ final readonly class ProviderDefinition
             null,
             ' ',
             ClientAuth::Body,
-            false,
+            Pkce::None,
             [],
             null,
             $fields,
@@ -238,7 +238,7 @@ final readonly class ProviderDefinition
                 'token_url' => $this->tokenUrl,
                 'scope_separator' => $this->scopeSeparator,
                 'client_auth' => $this->clientAuth->value,
-                'pkce' => $this->pkce,
+                'pkce' => $this->pkce->value(),
                 'authorize_params' => $this->authorizeParams,
                 'account' => $this->account,
             ]
